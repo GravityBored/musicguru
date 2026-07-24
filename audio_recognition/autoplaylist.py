@@ -232,6 +232,15 @@ def _drain_service(svc: str, name: str) -> tuple:
         key = row["match_key"]
         _svc_started[svc] = (_svc_started.get(svc, (time.time(), ""))[0],
                              f"{row['artist']} - {row['title']}")
+        # Already in the playlist? Settle it from the cached membership set --
+        # otherwise each of these costs a full library search AND a fetch of the
+        # whole playlist, just to conclude there's nothing to do.
+        if _in_playlist(svc, name, key):
+            present += 1
+            db.autoplaylist_queue_remove(svc, key)
+            log.debug("Auto-playlist: %s - %s already in %s playlist (cached)",
+                      row["artist"], row["title"], svc)
+            continue
         try:
             status = _add_one(svc, name, row["artist"], row["title"], row.get("album"))
             db.autoplaylist_queue_remove(svc, key)

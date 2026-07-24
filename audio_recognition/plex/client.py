@@ -535,6 +535,7 @@ def clear_match_cache() -> int:
     n = len(_cache)
     _cache.clear()
     _artist_cache.clear()
+    _pl_items.clear()
     clear_link_cache()
     return n
 
@@ -576,6 +577,27 @@ def open_stream(part_key: str, range_header: str | None = None) -> requests.Resp
         f"{_base_url()}{part_key}{sep}X-Plex-Token={config.PLEX_TOKEN}",
         headers=headers, stream=True, timeout=config.PLEX_TIMEOUT,
     )
+
+
+_pl_items: dict = {}              # playlist ratingKey -> (set_of_item_keys, epoch)
+_PL_ITEMS_TTL = 300
+
+
+def _playlist_items_cached(pl) -> set:
+    """Rating keys currently in a Plex playlist, cached briefly."""
+    pk = str(getattr(pl, "ratingKey", ""))
+    hit = _pl_items.get(pk)
+    if hit and time.time() - hit[1] < _PL_ITEMS_TTL:
+        return hit[0]
+    keys = set()
+    try:
+        keys = {str(it.ratingKey) for it in pl.items()}
+    except Exception as e:
+        if _is_conn_error(e):
+            raise PlexUnavailable(str(e))
+        log.debug("Plex playlist items fetch failed: %s", e)
+    _pl_items[pk] = (keys, time.time())
+    return keys
 
 
 def playlist_membership(title: str) -> set:
@@ -628,14 +650,14 @@ def create_or_append_playlist(title: str, rating_keys: list) -> dict:
         raise PlexUnavailable(f"playlist listing failed: {e}")
 
     if existing is not None:
-        # Skip items already in the playlist.
-        have = set()
-        try:
-            have = {str(it.ratingKey) for it in existing.items()}
-        except Exception as e:
-            log.debug("Plex playlist items fetch failed: %s", e)
+        # Skip items already in the playlist. The membership set is cached --
+        # re-reading a few-thousand-track playlist on every single add made each
+        # add cost seconds.
+        have = _playlist_items_cached(existing)
         new_items = [it for it in items if str(getattr(it, "ratingKey", "")) not in have]
         if new_items:
+            for it in new_items:                 # keep the cache in step
+                have.add(str(getattr(it, "ratingKey", "")))
             try:
                 existing.addItems(new_items)
             except Exception as e:
