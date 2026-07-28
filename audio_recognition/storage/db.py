@@ -875,6 +875,25 @@ def has_cover_blob(cover_key: str) -> bool:
 
 # --- reads ---------------------------------------------------------------
 
+def get_distinct_artists(q=None, genre=None, min_plays=0, date_from=None,
+                         date_to=None, after=None, before=None) -> list[dict]:
+    """Distinct artists matching a filter, most-played first -- for exporting an
+    artist list. Aggregates plays across all of an artist's tracks."""
+    where, params = _filters(q, genre, date_from, date_to, after, before)
+    having = "HAVING plays >= %s " if min_plays and int(min_plays) > 1 else ""
+    tail = ((int(min_plays),) if having else ())
+    sql = (f"SELECT artist, COUNT(*) plays FROM recognized_songs {where} "
+           f"GROUP BY artist {having}ORDER BY plays DESC, artist ASC")
+    try:
+        with _cursor(dictionary=True) as (_c, cur):
+            cur.execute(sql, tuple(params) + tail)
+            return [{"artist": r["artist"], "plays": int(r["plays"])}
+                    for r in cur.fetchall() or [] if (r["artist"] or "").strip()]
+    except mysql.connector.Error as e:
+        log.error("get_distinct_artists error: %s", e)
+        return []
+
+
 def get_tracks_by_filter(q=None, genre=None, sort="plays", min_plays=0,
                          merge_variants=False, date_from=None, date_to=None,
                          after=None, before=None, limit=0) -> list[dict]:

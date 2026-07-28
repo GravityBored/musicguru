@@ -426,6 +426,65 @@ def _existing_ids(s, pid: str) -> set:
     return ids
 
 
+def _artist_id_cached(name: str):
+    """Resolved Tidal artist id for a name, remembered across runs. Returns the id
+    string, the sentinel "" for 'searched, no match', or None for 'not looked up
+    yet'."""
+    key = _norm(name)
+    if not key:
+        return ""
+    try:
+        from ..storage.db import state_get
+        v = state_get(f"tidal.artist.{key}")
+        return v if v is not None else None
+    except Exception:
+        return None
+
+
+def _remember_artist_id(name: str, aid: str) -> None:
+    key = _norm(name)
+    if not key:
+        return
+    try:
+        from ..storage.db import state_set
+        state_set(f"tidal.artist.{key}", aid or "")
+    except Exception:
+        pass
+
+
+def artist_url(name: str, base: str = "https://tidal.com/browse/artist") -> str | None:
+    """The Tidal artist-page URL for an artist name, or None if Tidal has no
+    match. Result is cached (including 'no match'), so repeat exports are fast and
+    don't re-hit the search endpoint. Raises TidalUnavailable if the search itself
+    fails, so 'couldn't ask' is never recorded as 'no match'."""
+    cached = _artist_id_cached(name)
+    if cached is not None:
+        return f"{base}/{cached}" if cached else None
+    s = _load_session()
+    if s is None:
+        raise RuntimeError("Tidal not connected")
+    try:
+        res = s.search(_cleanname(name) or name, models=None, limit=10)
+    except TypeError:
+        res = s.search(_cleanname(name) or name, limit=10)   # older tidalapi
+    except Exception as e:
+        raise TidalUnavailable(f"artist search failed for {name}: {e}")
+    artists = res.get("artists") if isinstance(res, dict) else getattr(res, "artists", None)
+    best = None
+    for a in (artists or []):
+        an = getattr(a, "name", "") or ""
+        if getattr(a, "id", None) is None:
+            continue
+        if names_match(name, an):          # exact-ish match wins
+            best = a
+            break
+        if best is None:                   # otherwise keep the first hit as a fallback
+            best = a
+    aid = str(getattr(best, "id", "")) if best is not None else ""
+    _remember_artist_id(name, aid)
+    return f"{base}/{aid}" if aid else None
+
+
 def add_to_named_playlist(name: str, artist: str, title: str, album: str = None) -> str:
     """Append one track to the named playlist (create it if needed). Returns
     'added', 'present' (already in the playlist), or 'absent' (not found)."""

@@ -189,6 +189,50 @@ def export_list():
                     headers={"Content-Disposition": 'attachment; filename="tracks.txt"'})
 
 
+@bp.route("/export_tidal_artists", methods=["POST"])
+def export_tidal_artists():
+    """A text file of Tidal artist-page links, one per line, for the artists in
+    the current filter (honours search / genre / Min plays like the playlist
+    buttons). Artists Tidal can't find are listed as comments so nothing is
+    silently dropped."""
+    if not tidal.configured():
+        return jsonify({"error": "Tidal is not connected."}), 400
+    p = request.get_json(silent=True) or {}
+    f = p.get("filter") or {}
+    artists = store.get_distinct_artists(
+        q=f.get("q") or None, genre=f.get("genre") or None,
+        min_plays=int(f.get("min_plays") or 0),
+        date_from=f.get("from") or None, date_to=f.get("to") or None,
+        after=f.get("after") or None, before=f.get("before") or None)
+    if not artists:
+        return jsonify({"error": "No artists matched the current filter."}), 400
+
+    lines, missing = [], []
+    for a in artists:
+        name = a["artist"]
+        try:
+            url = tidal.artist_url(name)
+        except Exception as e:
+            missing.append("%s  (lookup failed: %s)" % (name, e))
+            continue
+        if url:
+            lines.append(url)
+        else:
+            missing.append(name)
+
+    header = "# Tidal artists exported from musicguru\n"
+    header += "# %d resolved" % len(lines)
+    if missing:
+        header += ", %d not found" % len(missing)
+    body = header + "\n\n" + "\n".join(lines) + "\n"
+    if missing:
+        body += "\n# Not found on Tidal:\n"
+        body += "\n".join("#   " + m for m in missing) + "\n"
+    return Response(body, mimetype="text/plain",
+                    headers={"Content-Disposition":
+                             'attachment; filename="tidal-artists.txt"'})
+
+
 @bp.route("/stream/<int:track_id>")
 def stream(track_id):
     """Proxy the Plex part so the token never leaves the server."""
@@ -748,7 +792,8 @@ def auth_logout():
 def index_page():
     from .. import __version__
     return render_template("index.html", login_enabled=auth.login_enabled(),
-                           version=__version__, plex_on=plex.configured())
+                           version=__version__, plex_on=plex.configured(),
+                           tidal_on=tidal.configured())
 
 
 @bp.route("/docs")

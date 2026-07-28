@@ -64,6 +64,7 @@
                style="width:64px;background:var(--deep);border:1px solid var(--hairline);border-radius:2px;color:var(--ink);font-family:var(--body);font-size:13px;padding:5px 6px;margin-left:6px;" />
       </label>
       <button class="btn" id="mergeBtn" title="Merge remasters and live versions into one row">Merge variants</button>
+      {% if tidal_on %}<button class="btn" id="exportTidalArtists" title="Export Tidal artist links for the artists in this view, one per line">Export Tidal artists</button>{% endif %}
     </div>
 
     <div class="daterow" id="daterow">
@@ -246,6 +247,19 @@
   let range = {};               // { after, before } as UTC 'YYYY-MM-DD HH:MM:SS'
   const selected = new Map();   // id -> {title, artist}
   const trivia = new Map();
+
+  // The filter as a plain object, for POST bodies (playlists, exports).
+  function filterObject() {
+    const o = {};
+    if ($("q").value.trim()) o.q = $("q").value.trim();
+    if ($("genre").value) o.genre = $("genre").value;
+    const mp = parseInt($("minPlays") && $("minPlays").value, 10);
+    if (mp > 1) o.min_plays = mp;
+    if (range.after) o.after = range.after;
+    if (range.before) o.before = range.before;
+    if (merge) o.merge = true;
+    return o;
+  }
 
   const filters = () => {
     const p = new URLSearchParams();
@@ -1019,6 +1033,7 @@
       view = tab.dataset.view;
       $("sort").hidden = view !== "tracks";
     if ($("minPlaysWrap")) $("minPlaysWrap").hidden = view !== "tracks";
+    if ($("exportTidalArtists")) $("exportTidalArtists").hidden = view !== "tracks";
       $("mergeBtn").hidden = view !== "tracks";
       $("daterow").hidden = view === "stats" || view === "wantlist";
       $("list").dataset.lastDay = "";
@@ -1097,6 +1112,34 @@
     selected.clear();
     document.querySelectorAll('.row input[type=checkbox]').forEach((c) => (c.checked = false));
     paintSel();
+  });
+
+  if ($("exportTidalArtists")) $("exportTidalArtists").addEventListener("click", async () => {
+    const btn = $("exportTidalArtists");
+    btn.disabled = true; const label = btn.textContent; btn.textContent = "Resolving…";
+    try {
+      const res = await fetch(authed("/export_tidal_artists"), {
+        method: "POST",
+        headers: hdrs({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ filter: filterObject() }),
+      });
+      if (!res.ok) {
+        let msg = "Couldn't export Tidal artists.";
+        try { msg = (await res.json()).error || msg; } catch (e) {}
+        flash(msg); return;
+      }
+      // Download the returned text file.
+      const text = await res.text();
+      const blob = new Blob([text], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "tidal-artists.txt";
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      const n = (text.match(/^https?:\/\//gm) || []).length;
+      flash(`Exported ${n} Tidal artist link${n === 1 ? "" : "s"}.`);
+    } catch (e) { flash("Couldn't export Tidal artists."); }
+    finally { btn.disabled = false; btn.textContent = label; }
   });
 
   $("selectAll").addEventListener("click", async () => {
