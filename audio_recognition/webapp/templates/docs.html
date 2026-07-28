@@ -204,6 +204,12 @@
   click. Artists Tidal can't find are listed as comments at the bottom rather than dropped.
   Resolved links are remembered, so re-exports are quick.</p>
 
+  <p><b>Scheduled Tidal artist export.</b> The Config page can write the Tidal artist links to a
+  file once a day at a time you choose (<code>Tidal artist export</code> section): set the file
+  path, a run time, and optionally a minimum play count. A command can be run after each export
+  -- the file path is appended as the last argument and provided as <code>AR_EXPORT_FILE</code>.
+  <b>Run export now</b> tests the whole thing without waiting for the schedule.</p>
+
   <h2 id="integrations">7. Integrations</h2>
   <p>All optional; each is inert until its variables are set.</p>
   <h3>Plex</h3>

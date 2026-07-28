@@ -203,6 +203,17 @@ PLEX_TOKEN = os.getenv("AR_PLEX_TOKEN")  # required for playlists, no default
 # Searches on a large library can legitimately take a while, especially with
 # several matching threads in flight; 8s produced spurious read timeouts.
 PLEX_TIMEOUT = _env_float("AR_PLEX_TIMEOUT", 30.0)
+
+# Scheduled daily export of Tidal artist links (see tidal_export.py). All optional;
+# disabled unless a path is set and the toggle is on.
+TIDAL_ARTIST_EXPORT_ENABLED = _env_bool("AR_TIDAL_ARTIST_EXPORT_ENABLED", False)
+TIDAL_ARTIST_EXPORT_PATH = os.getenv("AR_TIDAL_ARTIST_EXPORT_PATH", "").strip()
+TIDAL_ARTIST_EXPORT_TIME = os.getenv("AR_TIDAL_ARTIST_EXPORT_TIME", "03:00").strip()
+TIDAL_ARTIST_EXPORT_MIN_PLAYS = _env_int("AR_TIDAL_ARTIST_EXPORT_MIN_PLAYS", 0)
+# A command run after a successful export. The export file path is appended as
+# the last argument and also passed as AR_EXPORT_FILE in the environment.
+TIDAL_ARTIST_EXPORT_HOOK = os.getenv("AR_TIDAL_ARTIST_EXPORT_HOOK", "").strip()
+TIDAL_ARTIST_EXPORT_HOOK_TIMEOUT = _env_int("AR_TIDAL_ARTIST_EXPORT_HOOK_TIMEOUT", 120)
 PLEX_MUSIC_TYPE = 10  # Plex metadata type id for "track"
 # Verify TLS. Turn OFF when pointing at https://<ip>:32400, since Plex's
 # *.plex.direct certificate won't validate against a bare IP.

@@ -137,3 +137,10 @@ AR_AUTO_PLAYLIST_PLEX=0
 # AR_AUTO_PLAYLIST_MIN_PLAYS=1   # only add a track after it's been heard this many times
 # AR_DB_POOL_SIZE=16     # must exceed AR_PLEX_CONCURRENCY or lookups hit "pool exhausted"
 # AR_PLEX_TIMEOUT=30     # seconds; searches on a large library can be slow
+# --- Scheduled Tidal artist export (optional) ---
+# AR_TIDAL_ARTIST_EXPORT_ENABLED=0
+# AR_TIDAL_ARTIST_EXPORT_PATH=/home/mount/exports/tidal-artists.txt
+# AR_TIDAL_ARTIST_EXPORT_TIME=03:00        # 24h local time
+# AR_TIDAL_ARTIST_EXPORT_MIN_PLAYS=0       # 0 = all artists
+# AR_TIDAL_ARTIST_EXPORT_HOOK=             # command run after export; gets the file path
+# AR_TIDAL_ARTIST_EXPORT_HOOK_TIMEOUT=120

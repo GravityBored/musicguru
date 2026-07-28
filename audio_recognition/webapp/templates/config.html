@@ -81,6 +81,12 @@
     {% endfor %}
     <button class="save" type="submit">Save changes</button>
   </form>
+  <div class="row" id="tidalExportRow" style="margin-top:6px;">
+    <span class="name" style="font-weight:normal;color:var(--ink-dim);">Tidal artist export</span>
+    <span class="grow"></span>
+    <span class="opt" id="tidalExportNext"></span>
+    <button type="button" class="btn" id="tidalExportRun" style="margin-left:10px;">Run export now</button>
+  </div>
   {% else %}
   <div class="note">To edit settings from this page, set <code>AR_CONFIG_EDIT=1</code> and <code>AR_ENV_FILE=/path/to/.env</code> (the same file the app loads at startup), then restart — and run behind a login. Until then this page is read-only status.</div>
   {% endif %}
@@ -251,6 +257,37 @@ AR_SPOTIFY_REDIRECT_URI=http://&lt;this-host&gt;:8000/spotify/callback</pre>
       }
       apPoll();
       setInterval(apPoll, 5000);
+    }
+
+    // Tidal artist export: show next run, and a "Run now" test button.
+    var teRun = document.getElementById("tidalExportRun");
+    var teNext = document.getElementById("tidalExportNext");
+    if (teNext) {
+      fetch(authed("/api/tidal_export/status"))
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          teNext.textContent = j.enabled
+            ? "scheduled — next run " + j.next_run + (j.path ? " → " + j.path : "")
+            : "not scheduled (set a path and enable it above)";
+        })
+        .catch(function () {});
+    }
+    if (teRun) {
+      teRun.addEventListener("click", function () {
+        teRun.disabled = true; var label = teRun.textContent; teRun.textContent = "Exporting…";
+        fetch(authed("/api/tidal_export/run"), { method: "POST" })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (j.error) { alert(j.error); return; }
+            var msg = "Wrote " + j.resolved + " Tidal artist link"
+                    + (j.resolved === 1 ? "" : "s") + " to " + j.path;
+            if (j.missing) msg += " (" + j.missing + " not found)";
+            if (j.hook) msg += j.hook.ok ? " — hook ran ok." : " — hook FAILED (see log).";
+            alert(msg);
+          })
+          .catch(function () { alert("Export failed."); })
+          .finally(function () { teRun.disabled = false; teRun.textContent = label; });
+      });
     }
 
     // Display test card

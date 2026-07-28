@@ -81,6 +81,12 @@ async def _autoplaylist_worker() -> None:
                     pause = busy_pause   # more ready work -> come right back
             except Exception as e:
                 log.debug("Auto-playlist flush error: %s", e)
+        # Cheap once-a-cycle check for the scheduled Tidal-artist export.
+        try:
+            from . import tidal_export
+            await asyncio.to_thread(tidal_export.scheduler_tick)
+        except Exception as e:
+            log.debug("Tidal export scheduler error: %s", e)
         try:
             await asyncio.wait_for(_stop.wait(), timeout=pause)
             break

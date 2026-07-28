@@ -199,38 +199,45 @@ def export_tidal_artists():
         return jsonify({"error": "Tidal is not connected."}), 400
     p = request.get_json(silent=True) or {}
     f = p.get("filter") or {}
-    artists = store.get_distinct_artists(
-        q=f.get("q") or None, genre=f.get("genre") or None,
+    from .. import tidal_export
+    links, missing = tidal_export.build_artist_links(
         min_plays=int(f.get("min_plays") or 0),
+        q=f.get("q") or None, genre=f.get("genre") or None,
         date_from=f.get("from") or None, date_to=f.get("to") or None,
         after=f.get("after") or None, before=f.get("before") or None)
-    if not artists:
-        return jsonify({"error": "No artists matched the current filter."}), 400
-
-    lines, missing = [], []
-    for a in artists:
-        name = a["artist"]
-        try:
-            url = tidal.artist_url(name)
-        except Exception as e:
-            missing.append("%s  (lookup failed: %s)" % (name, e))
-            continue
-        if url:
-            lines.append(url)
-        else:
-            missing.append(name)
-
-    header = "# Tidal artists exported from musicguru\n"
-    header += "# %d resolved" % len(lines)
-    if missing:
-        header += ", %d not found" % len(missing)
-    body = header + "\n\n" + "\n".join(lines) + "\n"
-    if missing:
-        body += "\n# Not found on Tidal:\n"
-        body += "\n".join("#   " + m for m in missing) + "\n"
+    body = tidal_export.render_file(links, missing)
     return Response(body, mimetype="text/plain",
                     headers={"Content-Disposition":
                              'attachment; filename="tidal-artists.txt"'})
+
+
+@bp.route("/api/tidal_export/run", methods=["POST"])
+def tidal_export_run():
+    """Run the scheduled Tidal-artist export immediately (same path + hook as the
+    daily job), for testing the setup."""
+    from .. import tidal_export
+    if not tidal.configured():
+        return jsonify({"error": "Tidal is not connected."}), 400
+    if not config.TIDAL_ARTIST_EXPORT_PATH:
+        return jsonify({"error": "Set an export file path first."}), 400
+    try:
+        stats = tidal_export.run_now()
+    except Exception as e:
+        return jsonify({"error": f"Export failed: {e}"}), 502
+    return jsonify({"ok": True, **stats})
+
+
+@bp.route("/api/tidal_export/status")
+def tidal_export_status():
+    from .. import tidal_export
+    return jsonify({
+        "enabled": bool(config.TIDAL_ARTIST_EXPORT_ENABLED and config.TIDAL_ARTIST_EXPORT_PATH),
+        "path": config.TIDAL_ARTIST_EXPORT_PATH,
+        "time": config.TIDAL_ARTIST_EXPORT_TIME,
+        "min_plays": config.TIDAL_ARTIST_EXPORT_MIN_PLAYS,
+        "hook": config.TIDAL_ARTIST_EXPORT_HOOK,
+        "next_run": tidal_export.next_run_str(),
+    })
 
 
 @bp.route("/stream/<int:track_id>")

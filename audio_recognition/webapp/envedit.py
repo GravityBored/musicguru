@@ -48,6 +48,11 @@ SCHEMA = [
 
     ("AR_AUTO_PLAYLIST_NAME", "Playlist name", "text", "Auto-playlist"),
     ("AR_AUTO_PLAYLIST_MIN_PLAYS", "Add after this many plays", "int", "Auto-playlist"),
+    ("AR_TIDAL_ARTIST_EXPORT_ENABLED", "Export Tidal artists daily", "bool", "Tidal artist export"),
+    ("AR_TIDAL_ARTIST_EXPORT_PATH", "Export file path", "text", "Tidal artist export"),
+    ("AR_TIDAL_ARTIST_EXPORT_TIME", "Daily run time (HH:MM, 24h)", "text", "Tidal artist export"),
+    ("AR_TIDAL_ARTIST_EXPORT_MIN_PLAYS", "Only artists with at least this many plays", "int", "Tidal artist export"),
+    ("AR_TIDAL_ARTIST_EXPORT_HOOK", "Run this command after export (optional)", "text", "Tidal artist export"),
     ("AR_AUTO_PLAYLIST_SPOTIFY", "Add to Spotify", "bool", "Auto-playlist"),
     ("AR_AUTO_PLAYLIST_TIDAL", "Add to Tidal", "bool", "Auto-playlist"),
     ("AR_AUTO_PLAYLIST_PLEX", "Add to Plex", "bool", "Auto-playlist"),
