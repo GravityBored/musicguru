@@ -244,6 +244,7 @@
 
   // ── state ──────────────────────────────────────────────────────────────
   let view = "tracks", offset = 0, loading = false, done = false, merge = false;
+  let wantArtists = [];   // distinct artists currently in the want-list view
   let range = {};               // { after, before } as UTC 'YYYY-MM-DD HH:MM:SS'
   const selected = new Map();   // id -> {title, artist}
   const trivia = new Map();
@@ -297,12 +298,22 @@
 
   function paintSel() {
     $("selCount").textContent = selected.size;
-    $("selbar").hidden = view === "stats" || view === "wantlist";
+    // The action bar shows on every list view. On want-list only the export
+    // button is relevant (there's no track selection there), so the
+    // selection-only controls are hidden.
+    const onList = view !== "stats";
+    $("selbar").hidden = !onList;
+    const wl = view === "wantlist";
+    ["selectAll", "clearSel", "createPl", "createSp", "createTd",
+     "exportList", "download"].forEach((id) => { if ($(id)) $(id).hidden = wl; });
+    const selLabel = $("selCount") && $("selCount").parentElement;
+    if (selLabel) selLabel.hidden = wl;               // the "N selected" text
+    if ($("exportTidalArtists")) $("exportTidalArtists").hidden = !onList;
     const none = selected.size === 0;
     $("download").disabled = none;
     if ($("createPl")) $("createPl").disabled = none;
-    // Export Tidal artists works off the current filter, not the selection, so
-    // it stays usable even with nothing ticked.
+    // Export Tidal artists works off the current filter / want-list, not the
+    // selection, so it stays usable even with nothing ticked.
   }
 
   // ── rows ───────────────────────────────────────────────────────────────
@@ -842,7 +853,11 @@
     try { js = await (await get("/api/wantlist" + (refresh ? "?refresh=1" : ""))).json(); }
     catch { list.innerHTML = ""; flash("Couldn't load the want-list."); return; }
     if (!js.configured) { list.innerHTML = ""; flash("Connect Plex to see what you're missing."); return; }
-    if (!js.tracks.length) { list.innerHTML = ""; flash("Nothing to want — Plex has everything you've heard."); return; }
+    if (!js.tracks.length) { list.innerHTML = ""; wantArtists = []; flash("Nothing to want — Plex has everything you've heard."); return; }
+
+    // Remember the distinct artists shown, so Export Tidal artists on this view
+    // exports what you're missing rather than your whole history.
+    wantArtists = [...new Set(js.tracks.map((t) => t.artist).filter(Boolean))];
 
     list.innerHTML = "";
     const bar = document.createElement("div");
@@ -1035,7 +1050,6 @@
       view = tab.dataset.view;
       $("sort").hidden = view !== "tracks";
     if ($("minPlaysWrap")) $("minPlaysWrap").hidden = view !== "tracks";
-    if ($("exportTidalArtists")) $("exportTidalArtists").hidden = view !== "tracks";
       $("mergeBtn").hidden = view !== "tracks";
       $("daterow").hidden = view === "stats" || view === "wantlist";
       $("list").dataset.lastDay = "";
@@ -1118,12 +1132,21 @@
 
   if ($("exportTidalArtists")) $("exportTidalArtists").addEventListener("click", async () => {
     const btn = $("exportTidalArtists");
+    // On want-list, export the artists you're missing from Plex; everywhere else
+    // export the artists matching the current filter.
+    let payload;
+    if (view === "wantlist") {
+      if (!wantArtists.length) { flash("No want-list artists to export yet."); return; }
+      payload = { artists: wantArtists };
+    } else {
+      payload = { filter: filterObject() };
+    }
     btn.disabled = true; const label = btn.textContent; btn.textContent = "Resolving…";
     try {
       const res = await fetch(authed("/export_tidal_artists"), {
         method: "POST",
         headers: hdrs({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ filter: filterObject() }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         let msg = "Couldn't export Tidal artists.";

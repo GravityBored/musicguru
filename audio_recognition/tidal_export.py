@@ -24,6 +24,34 @@ _last_run_day = {"d": None}          # date string of the last successful schedu
 _run_lock = threading.Lock()         # never let two exports overlap
 
 
+def _resolve(names):
+    """Resolve a sequence of artist names to Tidal URLs, preserving order and
+    de-duplicating. Returns (links, missing)."""
+    links, missing, seen = [], [], set()
+    for name in names:
+        name = (name or "").strip()
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        try:
+            url = tidal.artist_url(name)
+        except Exception as e:
+            missing.append("%s  (lookup failed: %s)" % (name, e))
+            continue
+        if url:
+            links.append(url)
+        else:
+            missing.append(name)
+    return links, missing
+
+
+def links_for_names(names) -> tuple:
+    """Tidal URLs for an explicit list of artist names (e.g. the want-list)."""
+    if not tidal.configured():
+        raise RuntimeError("Tidal is not connected")
+    return _resolve(names or [])
+
+
 def build_artist_links(min_plays: int = 0, q: str = None, genre: str = None,
                        date_from: str = None, date_to: str = None,
                        after: str = None, before: str = None):
@@ -36,19 +64,7 @@ def build_artist_links(min_plays: int = 0, q: str = None, genre: str = None,
     artists = db.get_distinct_artists(
         q=q, genre=genre, min_plays=int(min_plays or 0),
         date_from=date_from, date_to=date_to, after=after, before=before)
-    links, missing = [], []
-    for a in artists:
-        name = a["artist"]
-        try:
-            url = tidal.artist_url(name)
-        except Exception as e:
-            missing.append("%s  (lookup failed: %s)" % (name, e))
-            continue
-        if url:
-            links.append(url)
-        else:
-            missing.append(name)
-    return links, missing
+    return _resolve([a["artist"] for a in artists])
 
 
 def render_file(links, missing) -> str:

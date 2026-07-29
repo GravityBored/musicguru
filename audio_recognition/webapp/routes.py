@@ -191,20 +191,24 @@ def export_list():
 
 @bp.route("/export_tidal_artists", methods=["POST"])
 def export_tidal_artists():
-    """A text file of Tidal artist-page links, one per line, for the artists in
-    the current filter (honours search / genre / Min plays like the playlist
-    buttons). Artists Tidal can't find are listed as comments so nothing is
-    silently dropped."""
+    """A text file of Tidal artist-page links, one per line. Either for an
+    explicit list of artist names (want-list view) or for the artists matching
+    the current filter (Tracks / History). Artists Tidal can't find are omitted
+    from the file but counted in the response headers is not needed here."""
     if not tidal.configured():
         return jsonify({"error": "Tidal is not connected."}), 400
     p = request.get_json(silent=True) or {}
-    f = p.get("filter") or {}
     from .. import tidal_export
-    links, missing = tidal_export.build_artist_links(
-        min_plays=int(f.get("min_plays") or 0),
-        q=f.get("q") or None, genre=f.get("genre") or None,
-        date_from=f.get("from") or None, date_to=f.get("to") or None,
-        after=f.get("after") or None, before=f.get("before") or None)
+    names = p.get("artists")
+    if names:
+        links, missing = tidal_export.links_for_names(names)
+    else:
+        f = p.get("filter") or {}
+        links, missing = tidal_export.build_artist_links(
+            min_plays=int(f.get("min_plays") or 0),
+            q=f.get("q") or None, genre=f.get("genre") or None,
+            date_from=f.get("from") or None, date_to=f.get("to") or None,
+            after=f.get("after") or None, before=f.get("before") or None)
     body = tidal_export.render_file(links, missing)
     return Response(body, mimetype="text/plain",
                     headers={"Content-Disposition":
