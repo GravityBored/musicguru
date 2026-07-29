@@ -48,9 +48,9 @@
       <button class="tab" role="tab" data-view="wantlist" aria-selected="false">Want-list</button>
       <button class="tab" role="tab" data-view="stats"   aria-selected="false">Stats</button>
       <span class="spacer"></span>
-      <input type="search" id="q" placeholder="Search title, artist, album" autocomplete="off" />
-      <select id="genre"><option value="">All genres</option></select>
-      <select id="sort">
+      <input type="search" id="q" placeholder="Search title, artist, album" autocomplete="off" title="Filter the list by title, artist or album" />
+      <select id="genre" title="Show only tracks in this genre"><option value="">All genres</option></select>
+      <select id="sort" title="Change the order of the list">
         <option value="recent">Recently played</option>
         <option value="plays">Most played</option>
         <option value="artist">Artist A–Z</option>
@@ -58,13 +58,12 @@
         <option value="album">Album A–Z</option>
         <option value="oldest">First heard</option>
       </select>
-      <label class="opt" id="minPlaysWrap" title="Only show tracks heard at least this many times">
+      <label class="opt" id="minPlaysWrap" title="Only show tracks heard at least this many times — entering a value also sorts by Most played">
         <span>Min plays</span>
         <input type="number" id="minPlays" min="1" step="1" placeholder="any"
                style="width:64px;background:var(--deep);border:1px solid var(--hairline);border-radius:2px;color:var(--ink);font-family:var(--body);font-size:13px;padding:5px 6px;margin-left:6px;" />
       </label>
-      <button class="btn" id="mergeBtn" title="Merge remasters and live versions into one row">Merge variants</button>
-      {% if tidal_on %}<button class="btn" id="exportTidalArtists" title="Export Tidal artist links for the artists in this view, one per line">Export Tidal artists</button>{% endif %}
+      <button class="btn" id="mergeBtn" title="Combine remasters, live takes and other variants of the same song into a single row so they count together">Merge variants</button>
     </div>
 
     <div class="daterow" id="daterow">
@@ -84,13 +83,14 @@
     <div class="selbar" id="selbar" hidden>
       <span><span class="n" id="selCount">0</span> selected</span>
       <span class="spacer" style="flex:1"></span>
-      <button class="btn" id="selectAll">Select all matching</button>
-      <button class="btn" id="clearSel">Clear</button>
-      {% if plex_on %}<button class="btn" id="createPl">Add to Plex playlist</button>{% endif %}
-      <button class="btn" id="createSp">Create Spotify playlist</button>
-      <button class="btn" id="createTd">Create Tidal playlist</button>
-      <button class="btn" id="exportList">Copy list</button>
-      <button class="btn primary" id="download">Download playlist</button>
+      <button class="btn" id="selectAll" title="Select every track that matches the current search, genre, date range and Min plays filter — not just the ones on screen">Select all matching</button>
+      <button class="btn" id="clearSel" title="Clear the current selection">Clear</button>
+      {% if plex_on %}<button class="btn" id="createPl" title="Create or update a Plex playlist from the selected tracks (tracks not found in your Plex library are skipped)">Add to Plex playlist</button>{% endif %}
+      <button class="btn" id="createSp" title="Create a Spotify playlist from the selected tracks, matching each one on Spotify">Create Spotify playlist</button>
+      <button class="btn" id="createTd" title="Create a Tidal playlist from the selected tracks, matching each one on Tidal">Create Tidal playlist</button>
+      <button class="btn" id="exportList" title="Copy the selected tracks to the clipboard as plain text, one “Artist - Title” per line">Copy list</button>
+      <button class="btn primary" id="download" title="Download the selected tracks as an .m3u playlist file of your local library paths">Download playlist</button>
+      {% if tidal_on %}<button class="btn" id="exportTidalArtists" title="Download a text file of Tidal artist-page links (one URL per line) for every artist in the current view — honours the search and Min plays filter">Export Tidal artists</button>{% endif %}
     </div>
   </div>
 
@@ -300,7 +300,9 @@
     $("selbar").hidden = view === "stats" || view === "wantlist";
     const none = selected.size === 0;
     $("download").disabled = none;
-    $("createPl").disabled = none;
+    if ($("createPl")) $("createPl").disabled = none;
+    // Export Tidal artists works off the current filter, not the selection, so
+    // it stays usable even with nothing ticked.
   }
 
   // ── rows ───────────────────────────────────────────────────────────────
