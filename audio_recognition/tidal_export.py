@@ -52,18 +52,8 @@ def build_artist_links(min_plays: int = 0, q: str = None, genre: str = None,
 
 
 def render_file(links, missing) -> str:
-    """The text-file body: a header, one link per line, then any unresolved
-    artists as comments so nothing is silently dropped."""
-    head = "# Tidal artists exported from musicguru\n"
-    head += "# %s\n" % datetime.now().strftime("%Y-%m-%d %H:%M")
-    head += "# %d resolved" % len(links)
-    if missing:
-        head += ", %d not found" % len(missing)
-    body = head + "\n\n" + "\n".join(links) + "\n"
-    if missing:
-        body += "\n# Not found on Tidal:\n"
-        body += "\n".join("#   " + m for m in missing) + "\n"
-    return body
+    """The text-file body: nothing but the artist URLs, one per line."""
+    return "\n".join(links) + ("\n" if links else "")
 
 
 def write_export(path: str, min_plays: int = 0, run_hook: bool = True, **filt) -> dict:
