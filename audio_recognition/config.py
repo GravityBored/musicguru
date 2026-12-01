@@ -179,9 +179,14 @@ COVER_DB_ENABLED = _env_bool("AR_COVER_DB", True)
 # `apt install libchromaprint-tools`). If fpcalc is missing this silently
 # stays off and every segment goes to Shazam as before.
 LOCAL_RECOGNITION = _env_bool("AR_LOCAL_RECOGNITION", True)
-# Similarity in [0,1] required to accept a local match. Higher = fewer false
-# hits but more Shazam fallbacks. Same audio scores ~0.9+, unrelated ~0.5.
-FP_MATCH_THRESHOLD = _env_float("AR_FP_MATCH_THRESHOLD", 0.78)
+# Similarity in [0,1] required to accept a local match at all. Measured against
+# Shazam on real captures, matches below ~0.88 were mostly the WRONG track
+# (0.78-0.84 agreed with Shazam only ~20% of the time), so keep this high.
+FP_MATCH_THRESHOLD = _env_float("AR_FP_MATCH_THRESHOLD", 0.88)
+# A local match at or above this is trusted outright (no Shazam call). Between
+# FP_MATCH_THRESHOLD and this, Shazam is asked first and wins if it answers;
+# the local match is used only when Shazam comes back empty.
+FP_SURE_THRESHOLD = _env_float("AR_FP_SURE_THRESHOLD", 0.94)
 # How many reference fingerprints to keep per track. Different parts of a song
 # fingerprint differently, so several references raise the local hit rate.
 FP_MAX_PER_TRACK = _env_int("AR_FP_MAX_PER_TRACK", 8)

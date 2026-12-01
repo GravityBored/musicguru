@@ -225,7 +225,8 @@ variables are below.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AR_LOCAL_RECOGNITION` | `1` | Try the fingerprint cache before Shazam |
-| `AR_FP_MATCH_THRESHOLD` | `0.78` | Similarity (0–1) to accept a local match |
+| `AR_FP_MATCH_THRESHOLD` | `0.88` | Similarity (0–1) to accept a local match |
+| `AR_FP_SURE_THRESHOLD` | `0.94` | Local matches below this are checked with Shazam first; Shazam wins if it answers |
 | `AR_FP_MAX_PER_TRACK` | `8` | Reference fingerprints kept per track |
 | `AR_FP_LENGTH_SEC` | `10` | Seconds `fpcalc` hashes per segment |
 | `AR_SHAZAM_TIMEOUT` | `10` | Shazam request timeout (s) |

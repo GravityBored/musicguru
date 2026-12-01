@@ -43,7 +43,8 @@ AR_DB_SPOOL_FILE=~/.local/state/audio_recognition_spool.jsonl
 # Identify repeats without calling Shazam. Requires the fpcalc binary:
 #   sudo apt install libchromaprint-tools
 AR_LOCAL_RECOGNITION=1
-AR_FP_MATCH_THRESHOLD=0.78
+AR_FP_MATCH_THRESHOLD=0.88
+AR_FP_SURE_THRESHOLD=0.94
 AR_FP_MAX_PER_TRACK=8
 AR_FP_LENGTH_SEC=10
 

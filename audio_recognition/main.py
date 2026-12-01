@@ -190,6 +190,15 @@ async def loop_pipeline() -> None:
                     )
                     track._local = True
                     log.debug("Local match %.2f: %s", score, track.ident)
+                    # A middling local score is often a different song that
+                    # happens to fingerprint alike. Let Shazam overrule it.
+                    if score < config.FP_SURE_THRESHOLD:
+                        shz = await recognize(path)
+                        if shz:
+                            if shz.match_key != track.match_key:
+                                log.info("Local match %.2f overruled by Shazam: %s -> %s",
+                                         score, track.ident, shz.ident)
+                            track = shz
         if track is None:
             track = await recognize(path)
 
