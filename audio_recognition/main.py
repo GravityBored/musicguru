@@ -7,6 +7,7 @@ import time
 from threading import Thread
 
 from . import autoplaylist, config, corrections, covers, fingerprint, notify, publish, scrobble, state
+from .audio import capture
 from .audio.capture import record_and_normalize
 from . import config
 from .display.image_ops import (
@@ -134,14 +135,16 @@ async def loop_pipeline() -> None:
     buffers = (config.AUDIO_FILE, config.AUDIO_FILE + ".b")
     idx = 0
     miss_run = 0   # consecutive unidentified segments; short runs don't count
+    carry = None   # previous quiet miss (AudioSegment), joined with the next one
     next_capture = asyncio.create_task(record_and_normalize(buffers[idx]))
 
     while not _stop.is_set():
         try:
-            path = await next_capture
+            got = await next_capture
         except Exception:
             log.exception("Capture failed; retrying")
-            path = None
+            got = None
+        path, level = got if got else (None, None)
 
         # Start the next recording immediately, on the OTHER buffer, before we
         # spend a few seconds recognizing and looking things up. arecord blocks
@@ -150,6 +153,7 @@ async def loop_pipeline() -> None:
         next_capture = asyncio.create_task(record_and_normalize(buffers[idx]))
 
         if not path:
+            carry = None
             if state.note_silence() >= config.SILENCE_RESET_SEGMENTS:
                 # The room has gone quiet. Close out the current play, clear Now
                 # Playing, and forget the track so the same song replaying later
@@ -188,6 +192,25 @@ async def loop_pipeline() -> None:
                     log.debug("Local match %.2f: %s", score, track.ident)
         if track is None:
             track = await recognize(path)
+
+        # A quiet source misses far more often. Rather than give up on it, join
+        # this miss with the previous quiet miss (the segments are back to back)
+        # and give Shazam one 12 s clip instead of two 6 s ones.
+        if not track and level is not None and level < config.QUIET_JOIN_DBFS:
+            try:
+                cur = await asyncio.to_thread(capture.load, path)
+                if carry is not None:
+                    jpath = await capture.join_segments([carry, cur], config.AUDIO_FILE + ".join")
+                    log.debug("Quiet segment (%.1f dBFS); retrying joined %.0f s clip",
+                              level, (len(carry) + len(cur)) / 1000)
+                    track = await recognize(jpath)
+                carry = None if track else cur
+            except Exception as e:
+                log.debug("Quiet join failed: %s", e)
+                carry = None
+        else:
+            carry = None
+
         if not track:
             # A track "counts as unmatched" only when audio stays unidentifiable
             # for a sustained run -- brief gaps between/within recognized songs

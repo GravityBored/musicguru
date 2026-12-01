@@ -96,6 +96,13 @@ SILENCE_THRESHOLD_DB = _env_float("AR_SILENCE_THRESHOLD_DB", -45.0)
 NORMALIZATION_HEADROOM_DB = _env_float("AR_NORMALIZATION_HEADROOM_DB", 3.0)
 PEAK_MARGIN_DB = _env_float("AR_PEAK_MARGIN_DB", 1.0)
 DESIRED_AVG_DBFS = _env_float("AR_DESIRED_AVG_DBFS", -18.0)
+# Quiet-source rescue. Below this recorded level the match rate falls off
+# sharply (amplifying a quiet capture can't add back the detail the noise floor
+# buried), so when such a segment misses, it is joined with the previous quiet
+# miss and retried as one 12 s clip -- Shazam fingerprints up to 12 s, and twice
+# the audio is what a weak signal needs. Costs one extra Shazam call per quiet
+# miss. Set very low (e.g. -100) to disable.
+QUIET_JOIN_DBFS = _env_float("AR_QUIET_JOIN_DBFS", -27.0)
 QUIET_BACKOFF_SEC = _env_float("AR_QUIET_BACKOFF_SEC", 1.0)
 POLL_INTERVAL_SEC = _env_float("AR_POLL_INTERVAL_SEC", 1.0)
 # Consecutive silent segments before Now Playing clears and the EMA resets,

@@ -45,7 +45,10 @@ async def _arecord(path: str) -> bool:
 
 
 def _process(path: str):
-    """Blocking decode + normalize. Run this in a worker thread."""
+    """Blocking decode + normalize. Run this in a worker thread.
+
+    Returns (path, recorded_dBFS) -- the level is what the segment came in at,
+    before normalization, so the caller can tell a quiet source from a loud one."""
     try:
         raw = AudioSegment.from_wav(path)
     except Exception as e:
@@ -83,11 +86,32 @@ def _process(path: str):
     except Exception as e:
         log.warning("Normalization failed, using raw audio: %s", e)
 
-    return path
+    return path, raw.dBFS
+
+
+def _join(paths_and_segments, dest: str):
+    """Blocking: concatenate segments and write them to dest. Each piece is an
+    AudioSegment or a path to an (already normalized) WAV."""
+    out = None
+    for p in paths_and_segments:
+        seg = p if isinstance(p, AudioSegment) else AudioSegment.from_wav(p)
+        out = seg if out is None else out + seg
+    out.export(dest, format="wav")
+    return dest
+
+
+def load(path: str):
+    """Blocking: read a normalized segment into memory (so it survives the
+    ping-pong buffer being overwritten by the next capture)."""
+    return AudioSegment.from_wav(path)
+
+
+async def join_segments(pieces, dest: str) -> str:
+    return await asyncio.to_thread(_join, pieces, dest)
 
 
 async def record_and_normalize(dest: str | None = None):
-    """Record one segment and return its path, or None if unusable.
+    """Record one segment and return (path, recorded_dBFS), or None if unusable.
 
     dest lets the caller ping-pong between two files so the NEXT segment can
     record while the current one is still being recognized. With a single shared

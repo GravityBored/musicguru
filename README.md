@@ -217,6 +217,7 @@ variables are below.
 | `AR_RECORD_DURATION` | `6` | Seconds per segment |
 | `AR_SAMPLE_RATE` | `44100` | Capture sample rate |
 | `AR_SILENCE_THRESHOLD_DB` | `-45` | Below this dBFS a segment is silence |
+| `AR_QUIET_JOIN_DBFS` | `-27` | A segment recorded below this level that fails to match is joined with the previous quiet miss and retried as one 12 s clip (`-100` disables) |
 | `AR_SILENCE_RESET_SEGMENTS` | `5` | Silent segments before now-playing clears |
 
 ### Recognition & enrichment
