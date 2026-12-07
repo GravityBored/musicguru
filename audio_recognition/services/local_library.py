@@ -29,6 +29,9 @@ _files: dict[str, list] = {}            # relpath -> [mtime, size, artist, title
 _root: str | None = None                # the folder _index and _files describe
 _scan_thread: threading.Thread | None = None
 _CACHE_VERSION = 1
+# While a scan runs, save what it has read this often, so a restart part-way
+# through a slow first scan doesn't throw the work away.
+_CHECKPOINT_SEC = 60
 
 
 class _Superseded(Exception):
@@ -136,19 +139,33 @@ def _walk(root: str, exts: tuple):
 def _refresh(old: dict[str, list], root: str) -> tuple[dict[str, list], int, int]:
     """Walk root, reusing cached tags for unchanged files.
 
+    Every _CHECKPOINT_SEC, if new tags were read, the cache is saved with what
+    this walk has found so far on top of the old entries it hasn't reached yet.
+    Files deleted since the old cache stay in a checkpoint; the full list saved
+    once the walk finishes drops them.
+
     Returns (files, tags_read, removed)."""
     files: dict[str, list] = {}
     read = 0
+    unsaved = 0
+    next_checkpoint = time.monotonic() + _CHECKPOINT_SEC
     for rel, mtime, size in _walk(root, _exts()):
         if config.LOCAL_LIBRARY_PATH != root:
             raise _Superseded()
         prev = old.get(rel)
         if prev and prev[0] == mtime and prev[1] == size:
             files[rel] = prev
-            continue
-        artist, title = _read_tags(os.path.join(root, rel))
-        files[rel] = [mtime, size, artist, title]
-        read += 1
+        else:
+            artist, title = _read_tags(os.path.join(root, rel))
+            files[rel] = [mtime, size, artist, title]
+            read += 1
+            unsaved += 1
+        if unsaved and time.monotonic() >= next_checkpoint:
+            _save_cache(root, {**old, **files})
+            log.info("Local library scan in progress: %d files so far, %d tags read; "
+                     "progress saved", len(files), read)
+            unsaved = 0
+            next_checkpoint = time.monotonic() + _CHECKPOINT_SEC
     removed = sum(1 for rel in old if rel not in files)
     return files, read, removed
 
