@@ -41,6 +41,9 @@
     .tdbox { margin: 6px 0 4px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 2px; background: var(--panel); font-size: 13px; color: #cfd3d9; }
     .tdbox a { color: var(--lamp); word-break: break-all; }
     .opt { color: var(--ink-faint); font-size: 12px; }
+    .shelp { color: var(--ink-dim); font-size: 13px; max-width: 640px; margin: 0 0 8px; line-height: 1.45; }
+    .fhelp { color: var(--ink-faint); font-size: 12px; max-width: 420px; margin: -2px 0 6px 212px; line-height: 1.4; }
+    @media (max-width: 600px) { .fhelp { margin-left: 0; } }
   </style>
 </head>
 <body>
@@ -62,6 +65,7 @@
   <form method="post" action="/config/save" id="cfgForm">
     {% for section, items in sections.items() %}
       <div class="sect">{{ section }}</div>
+      {% if section_help.get(section) %}<p class="shelp">{{ section_help[section] }}</p>{% endif %}
       {% for it in items %}
       <div class="fld">
         <label for="{{ it.key }}">{{ it.label }}</label>
@@ -77,6 +81,7 @@
           <input type="text" id="{{ it.key }}" name="{{ it.key }}" value="{{ it.value }}" />
         {% endif %}
       </div>
+      {% if it.help %}<div class="fhelp">{{ it.help }}</div>{% endif %}
       {% endfor %}
     {% endfor %}
     <button class="save" type="submit">Save changes</button>

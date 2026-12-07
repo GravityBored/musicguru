@@ -39,8 +39,8 @@ SCHEMA = [
     ("AR_PLEX_MUSIC_SECTION", "Music library name", "text", "Plex"),
     ("AR_PLEX_CONCURRENCY", "Lookup concurrency", "int", "Plex"),
 
-    ("AR_LOCAL_LIBRARY_PATH", "Music folder (Plex alternative)", "text", "Local library"),
-    ("AR_LOCAL_LIBRARY_CACHE", "Tag cache file (local disk)", "text", "Local library"),
+    ("AR_LOCAL_LIBRARY_PATH", "Music folder (optional)", "text", "Local library"),
+    ("AR_LOCAL_LIBRARY_CACHE", "Tag cache file", "text", "Local library"),
 
     ("AR_SPOTIFY_CLIENT_ID", "Client ID", "text", "Spotify"),
     ("AR_SPOTIFY_CLIENT_SECRET", "Client secret", "secret", "Spotify"),
@@ -77,6 +77,35 @@ SCHEMA = [
 
 _KEYS = {k for k, _l, _t, _s in SCHEMA}
 _KINDS = {k: t for k, _l, t, _s in SCHEMA}
+
+
+# Shown under a section heading on the Config page, for sections whose purpose
+# isn't obvious from the field names.
+SECTION_HELP = {
+    "Local library": (
+        "Optional. Most setups leave this blank. Use it if you don't have Plex "
+        "but your music files are in a folder this machine can read. MusicGuru "
+        "reads the files' tags in the background to work out which recognized "
+        "songs you already own: they get an \u201cin library\u201d badge, the "
+        "rest go on the want-list, and playlists export as M3U files that point "
+        "at your files. It doesn't change how songs are recognized. If you use "
+        "Plex, leave this blank: Plex is used for the same things."
+    ),
+}
+
+# Shown under a single field.
+FIELD_HELP = {
+    "AR_LOCAL_LIBRARY_PATH": (
+        "Full path to the folder, e.g. /srv/music. Leave blank to turn this off. "
+        "The first scan of a big folder can take a while; until it finishes, "
+        "songs show as not in your library."
+    ),
+    "AR_LOCAL_LIBRARY_CACHE": (
+        "Where the tags read from the folder are saved, so a restart only reads "
+        "new or changed files. Only used when a music folder is set. The default "
+        "is fine; keep it on this machine's own disk, not a network share."
+    ),
+}
 
 
 def available() -> bool:
@@ -141,7 +170,7 @@ def fields_for_view():
     sections: dict[str, list] = {}
     for key, label, kind, section in SCHEMA:
         eff = _effective(key, raw)
-        item = {"key": key, "label": label, "kind": kind}
+        item = {"key": key, "label": label, "kind": kind, "help": FIELD_HELP.get(key)}
         try:
             item["disabled"] = _unavailable_reason(key)
         except Exception:

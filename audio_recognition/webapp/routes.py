@@ -550,6 +550,7 @@ def config_page():
         auth_on=auth.enabled(),
         env_file=config.CONFIG_PATH,
         sections=envedit.fields_for_view() if envedit.available() else {},
+        section_help=envedit.SECTION_HELP,
     )
 
 
