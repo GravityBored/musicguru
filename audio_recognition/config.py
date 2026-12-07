@@ -251,6 +251,12 @@ PLEX_CONCURRENCY = _env_int("AR_PLEX_CONCURRENCY", 12)
 # of the real file paths (portable, plays in any player). Plex, if configured,
 # takes precedence; this is the fallback.
 LOCAL_LIBRARY_PATH = os.getenv("AR_LOCAL_LIBRARY_PATH")
+# Tags read from the library are cached here (keep it on local disk, not the
+# library's network mount) so a restart doesn't re-read every file.
+LOCAL_LIBRARY_CACHE = os.getenv(
+    "AR_LOCAL_LIBRARY_CACHE",
+    os.path.expanduser("~/.cache/audio_recognition/local_library.json"),
+)
 LOCAL_LIBRARY_EXTS = os.getenv(
     "AR_LOCAL_LIBRARY_EXTS", ".mp3,.flac,.m4a,.ogg,.opus,.wav,.aac,.wma")
 

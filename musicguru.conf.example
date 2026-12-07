@@ -98,8 +98,11 @@ AR_SPOTIFY_PLAYLIST_PUBLIC=0
 
 # --- Local music library (use instead of Plex) ---------------------------
 # Point at a folder of music files to power the want-list / M3U export without
-# Plex. Scanned once (tags via mutagen). Plex wins if both are set.
+# Plex. Scanned in the background (tags via mutagen). Plex wins if both are set.
 # AR_LOCAL_LIBRARY_PATH=/srv/music
+# Tags are cached here so a restart only re-reads new or changed files. Keep it
+# on local disk, not on the library's network mount.
+# AR_LOCAL_LIBRARY_CACHE=~/.cache/audio_recognition/local_library.json
 
 # --- Auto-playlist -------------------------------------------------------
 # Append every newly heard track to a running playlist on each enabled service

@@ -1,14 +1,22 @@
 """A local music folder as a library backend, so the want-list, the 'in library'
 badge, and M3U export work without Plex.
 
-The folder is scanned once (lazily, cached) and indexed by normalized
-title -> {artist -> file path}, mirroring the Plex index. Tags are read with
-mutagen; files with no usable tags fall back to their filename.
+The folder is indexed by normalized title -> {artist -> file path}, mirroring
+the Plex index. Tags are read with mutagen; files with no usable tags fall back
+to their filename.
+
+A large library on a network mount can take many minutes to read, so the tags
+are cached on local disk (config.LOCAL_LIBRARY_CACHE) keyed by path, mtime and
+size. At startup the index is built from that cache at once; a background
+refresh then walks the folder and reads tags only from new or changed files.
+Before the first index exists, lookups report "not found" rather than wait.
 """
 import logging
 import os
+import json
 import re
 import threading
+import time
 import unicodedata
 
 from .. import config
@@ -17,6 +25,10 @@ log = logging.getLogger("audio_recognition.local_library")
 
 _lock = threading.Lock()
 _index: dict[str, dict] | None = None   # norm(title) -> { norm(artist): filepath }
+_scan_thread: threading.Thread | None = None
+_CACHE_VERSION = 1
+# relpath -> [mtime, size, artist, title]; only touched by the scan thread
+_files: dict[str, list] = {}
 
 
 def configured() -> bool:
@@ -46,28 +58,114 @@ def _read_tags(path: str) -> tuple[str, str]:
     return "", stem.strip()
 
 
-def _scan() -> dict:
-    exts = tuple(e.strip().lower() for e in config.LOCAL_LIBRARY_EXTS.split(",") if e.strip())
+def _exts() -> tuple:
+    return tuple(e.strip().lower() for e in config.LOCAL_LIBRARY_EXTS.split(",") if e.strip())
+
+
+def _build_index(files: dict[str, list], root: str) -> dict:
     idx: dict[str, dict] = {}
+    for rel in sorted(files):
+        _mtime, _size, artist, title = files[rel]
+        nt = _norm(title)
+        if nt:
+            idx.setdefault(nt, {}).setdefault(_norm(artist), os.path.join(root, rel))
+    return idx
+
+
+def _load_cache(root: str) -> dict[str, list]:
+    path = config.LOCAL_LIBRARY_CACHE
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        log.warning("Local library cache unreadable (%s); rescanning from scratch", e)
+        return {}
+    if data.get("version") != _CACHE_VERSION or data.get("root") != root:
+        return {}
+    files = data.get("files")
+    return files if isinstance(files, dict) else {}
+
+
+def _save_cache(root: str, files: dict[str, list]) -> None:
+    path = config.LOCAL_LIBRARY_CACHE
+    if not path:
+        return
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"version": _CACHE_VERSION, "root": root, "files": files}, f)
+        os.replace(tmp, path)
+    except Exception as e:
+        log.warning("Could not write local library cache %s: %s", path, e)
+
+
+def _walk(root: str, exts: tuple):
+    """Yield (relpath, mtime, size) for every audio file under root.
+
+    os.scandir hands back the attributes NFS returns with each directory
+    listing, so this costs no per-file round trips."""
+    stack = [root]
+    while stack:
+        d = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except OSError as e:
+            log.debug("cannot list %s: %s", d, e)
+            continue
+        for ent in entries:
+            try:
+                if ent.is_dir(follow_symlinks=True):
+                    stack.append(ent.path)
+                elif ent.name.lower().endswith(exts):
+                    st = ent.stat(follow_symlinks=True)
+                    yield os.path.relpath(ent.path, root), int(st.st_mtime), st.st_size
+            except OSError as e:
+                log.debug("cannot stat %s: %s", ent.path, e)
+
+
+def _refresh(old: dict[str, list], root: str) -> tuple[dict[str, list], int, int]:
+    """Walk root, reusing cached tags for unchanged files.
+
+    Returns (files, tags_read, removed)."""
+    files: dict[str, list] = {}
+    read = 0
+    for rel, mtime, size in _walk(root, _exts()):
+        prev = old.get(rel)
+        if prev and prev[0] == mtime and prev[1] == size:
+            files[rel] = prev
+            continue
+        artist, title = _read_tags(os.path.join(root, rel))
+        files[rel] = [mtime, size, artist, title]
+        read += 1
+    removed = sum(1 for rel in old if rel not in files)
+    return files, read, removed
+
+
+def _scan() -> dict:
+    """Refresh the file list against the cache and return a fresh index."""
+    global _files
     root = config.LOCAL_LIBRARY_PATH
-    count = 0
-    for dirpath, _dirs, files in os.walk(root):
-        for name in files:
-            if not name.lower().endswith(exts):
-                continue
-            path = os.path.join(dirpath, name)
-            artist, title = _read_tags(path)
-            nt = _norm(title)
-            if not nt:
-                continue
-            idx.setdefault(nt, {}).setdefault(_norm(artist), path)
-            count += 1
-    log.info("Local library scanned: %d files, %d distinct titles under %s",
-             count, len(idx), root)
+    t0 = time.monotonic()
+    old = _files or _load_cache(root)
+    files, read, removed = _refresh(old, root)
+    if read or removed or len(files) != len(old):
+        _save_cache(root, files)
+    _files = files
+    idx = _build_index(files, root)
+    log.info("Local library scanned in %.0f s: %d files (%d tags read, %d removed), "
+             "%d distinct titles under %s",
+             time.monotonic() - t0, len(files), read, removed, len(idx), root)
     return idx
 
 
 def index() -> dict | None:
+    """The index, scanning first if needed (blocks). Lookups use _ready_index()."""
     global _index
     if not configured():
         return None
@@ -81,15 +179,59 @@ def index() -> dict | None:
     return _index
 
 
-def rescan() -> None:
-    global _index
+def _load_then_refresh() -> None:
+    """Scan thread: serve the cached index at once, then bring it up to date."""
+    global _index, _files
+    root = config.LOCAL_LIBRARY_PATH
+    if _index is None:
+        cached = _load_cache(root)
+        if cached:
+            idx = _build_index(cached, root)
+            with _lock:
+                if _index is None:
+                    _files, _index = cached, idx
+            log.info("Local library loaded from cache: %d files, %d distinct titles",
+                     len(cached), len(idx))
+    rescan()
+
+
+def start_background_scan() -> None:
+    """Load the cached index and refresh it in a daemon thread (once at a time)."""
+    global _scan_thread
+    if not configured():
+        return
     with _lock:
-        _index = None
-    index()
+        if _scan_thread is not None and _scan_thread.is_alive():
+            return
+        _scan_thread = threading.Thread(target=_load_then_refresh,
+                                        name="local-library-scan", daemon=True)
+        _scan_thread.start()
+    log.info("Local library refresh started in background: %s", config.LOCAL_LIBRARY_PATH)
+
+
+def _ready_index() -> dict | None:
+    """The index if it's built; otherwise kick off a scan and return None."""
+    if _index is None:
+        start_background_scan()
+    return _index
+
+
+def rescan() -> None:
+    """Rebuild the index; the old one keeps serving lookups until it's done."""
+    global _index
+    if not configured():
+        return
+    try:
+        fresh = _scan()
+    except Exception as e:
+        log.warning("Local library rescan failed: %s", e)
+        return
+    with _lock:
+        _index = fresh
 
 
 def _lookup(artist: str, title: str):
-    idx = index()
+    idx = _ready_index()
     if idx is None:
         return None
     arts = idx.get(_norm(title))

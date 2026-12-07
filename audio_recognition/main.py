@@ -20,12 +20,14 @@ from .enrich import enrich_track
 from .logging_setup import setup_logging
 from .recognize.shazam_client import Track, recognize
 from .storage.db import (
+    find_cover,
     get_album_override,
     ensure_schema,
     get_now_context,
     record_segment,
     save_track,
     update_listened_seconds,
+    update_play_cover,
 )
 from .webapp import create_app
 
@@ -263,6 +265,15 @@ async def loop_pipeline() -> None:
                 if _ov.get("cover_url"):
                     track.cover_url = _ov["cover_url"]
 
+            # Shazam sometimes matches a variant of the song with no artwork;
+            # reuse the cover from an earlier play of the same song.
+            if not track.cover_url:
+                prev = await asyncio.to_thread(find_cover, track.title, track.artist)
+                if prev:
+                    track.cover_url = prev["cover_url"]
+                    track.album = track.album or prev.get("album")
+                    log.debug("No cover from recognizer; reusing one from an earlier play")
+
             log.info("Now playing: %s [dur=%s]", track.ident, track.duration)
 
             # Context is read BEFORE the insert, so 'plays' is the count before
@@ -303,18 +314,28 @@ async def loop_pipeline() -> None:
                 "cover_url": track.cover_url,
             })
 
-            if track.cover_url:
-                # covers.get_bytes resolves from disk, then the DB, then a
-                # one-time download (which it also files to both) -- so once the
-                # art is cached the physical display never hits the internet
-                # either, not just the web archive.
-                data = await asyncio.to_thread(covers.get_bytes, track.cover_url)
-                if data:
-                    await asyncio.to_thread(resize_and_display, data)
-                else:
-                    await asyncio.to_thread(display_text, track.title)
-            else:
-                await asyncio.to_thread(display_text, track.title)
+            await _show(track)
+        elif track.cover_url and state.set_cover(track.cover_url, track.album):
+            # Same song still playing, but it started without artwork and this
+            # segment's match has some: put it on screen and on the play row.
+            play_id, _started, _cur = state.current_play_meta()
+            log.info("Cover art found for %s", track.ident)
+            await asyncio.to_thread(update_play_cover, play_id, track.cover_url, track.album)
+            await _show(track)
+
+
+async def _show(track) -> None:
+    """Put the track's cover on the display, or its title if there's none."""
+    if track.cover_url:
+        # covers.get_bytes resolves from disk, then the DB, then a
+        # one-time download (which it also files to both) -- so once the
+        # art is cached the physical display never hits the internet
+        # either, not just the web archive.
+        data = await asyncio.to_thread(covers.get_bytes, track.cover_url)
+        if data:
+            await asyncio.to_thread(resize_and_display, data)
+            return
+    await asyncio.to_thread(display_text, track.title)
 
 
 def start_flask() -> None:
@@ -365,8 +386,9 @@ def main() -> int:
     if fingerprint.available():
         fingerprint.load()
     from .services import local_library
-    if local_library.configured():
-        local_library.index()   # warm the folder scan (blocking, one-time)
+    # The folder scan can take minutes on a network mount: run it in the
+    # background so recognition starts now; lookups skip it until it's ready.
+    local_library.start_background_scan()
 
     display_text()
     try:

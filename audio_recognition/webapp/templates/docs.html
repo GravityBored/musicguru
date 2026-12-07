@@ -219,10 +219,14 @@
   playlists. Large libraries are handled by looking up only your recognized tracks,
   concurrently (<code>AR_PLEX_CONCURRENCY</code>).</p>
   <h3>Local music library (no Plex needed)</h3>
-  <p>No Plex? Point <code>AR_LOCAL_LIBRARY_PATH</code> at a folder of music files. It's scanned
-  once (tags via mutagen, filename fallback) into the same title→artist index, so the want-list
+  <p>No Plex? Point <code>AR_LOCAL_LIBRARY_PATH</code> at a folder of music files. It's indexed
+  (tags via mutagen, filename fallback) into the same title→artist index, so the want-list
   and the "in library" badge work, and <b>Download playlist</b> emits an M3U of the real file
-  paths — portable and playable in any player. Plex takes precedence when both are set.</p>
+  paths — portable and playable in any player. Plex takes precedence when both are set.
+  The scan runs in the background, and the tags it reads are cached in
+  <code>AR_LOCAL_LIBRARY_CACHE</code> (default <code>~/.cache/audio_recognition/local_library.json</code>),
+  so after a restart the index is ready at once and only new or changed files are read again.
+  Keep the cache on local disk if the music is on a network mount.</p>
   <h3>Spotify playlists</h3>
   <p>Create a free app at developer.spotify.com, set <code>AR_SPOTIFY_CLIENT_ID</code>,
   <code>AR_SPOTIFY_CLIENT_SECRET</code>, and <code>AR_SPOTIFY_REDIRECT_URI</code> (pointing at

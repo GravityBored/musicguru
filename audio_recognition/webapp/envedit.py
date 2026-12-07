@@ -40,6 +40,7 @@ SCHEMA = [
     ("AR_PLEX_CONCURRENCY", "Lookup concurrency", "int", "Plex"),
 
     ("AR_LOCAL_LIBRARY_PATH", "Music folder (Plex alternative)", "text", "Local library"),
+    ("AR_LOCAL_LIBRARY_CACHE", "Tag cache file (local disk)", "text", "Local library"),
 
     ("AR_SPOTIFY_CLIENT_ID", "Client ID", "text", "Spotify"),
     ("AR_SPOTIFY_CLIENT_SECRET", "Client secret", "secret", "Spotify"),

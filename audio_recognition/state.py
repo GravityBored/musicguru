@@ -35,6 +35,17 @@ def set_now_playing(track, play_id=None, context=None) -> None:
         _context = context or {}
 
 
+def set_cover(cover_url: str, album: str = None) -> bool:
+    """Add cover art to the current track if it has none. True if it changed."""
+    with _lock:
+        if _track is None or _track.get("cover_url") or not cover_url:
+            return False
+        _track["cover_url"] = cover_url
+        if album and not _track.get("album"):
+            _track["album"] = album
+        return True
+
+
 def note_signal() -> None:
     """Audio was present in the last segment (recognized or not)."""
     global _last_signal_at, _silent_segments

@@ -1040,6 +1040,41 @@ def get_tracks_by_ids(ids) -> list[dict]:
         return []
 
 
+def find_cover(title: str, artist: str) -> dict | None:
+    """Cover art (and album) from the latest earlier play of this song that has
+    one: Shazam sometimes returns a variant of a song with no images.
+    Case-insensitive, since the variants often differ only in case."""
+    try:
+        with _cursor(dictionary=True) as (_c, cur):
+            cur.execute(
+                "SELECT album, cover_url FROM recognized_songs "
+                "WHERE LOWER(title) = LOWER(%s) AND LOWER(artist) = LOWER(%s) "
+                "AND cover_url IS NOT NULL AND cover_url <> '' "
+                "ORDER BY id DESC LIMIT 1",
+                (title, artist),
+            )
+            return cur.fetchone()
+    except mysql.connector.Error as e:
+        log.warning("find_cover failed: %s", e)
+        return None
+
+
+def update_play_cover(play_id, cover_url: str, album: str = None) -> None:
+    """Fill in cover art (and album, if still unset) on an existing play."""
+    if not play_id or not cover_url:
+        return
+    try:
+        with _cursor() as (conn, cur):
+            cur.execute(
+                "UPDATE recognized_songs SET cover_url = %s, album = COALESCE(album, %s) "
+                "WHERE id = %s",
+                (cover_url, album, int(play_id)),
+            )
+            conn.commit()
+    except (mysql.connector.Error, ValueError) as e:
+        log.warning("update_play_cover failed: %s", e)
+
+
 def get_cover_url(play_id: int) -> str | None:
     try:
         with _cursor() as (_c, cur):
