@@ -82,19 +82,141 @@ _KINDS = {k: t for k, _l, t, _s in SCHEMA}
 # Shown under a section heading on the Config page, for sections whose purpose
 # isn't obvious from the field names.
 SECTION_HELP = {
+    "Display": (
+        "Only for a screen attached to this machine, such as a small panel on a "
+        "Raspberry Pi. It shows the cover of the song playing, or its title when "
+        "there's no cover. Leave it off if nothing is plugged in."
+    ),
+    "Capture": (
+        "Where the audio comes from: a microphone in the room, or a line-in from "
+        "your stereo. The “List capture devices” button above the "
+        "settings shows the device names you can use."
+    ),
+    "Plex": (
+        "Optional. Connect your Plex server to see which recognized songs you "
+        "already own (the “in library” badge and the want-list), play "
+        "them from this console, and build Plex playlists."
+    ),
     "Local library": (
         "Optional. Most setups leave this blank. Use it if you don't have Plex "
         "but your music files are in a folder this machine can read. MusicGuru "
         "reads the files' tags in the background to work out which recognized "
-        "songs you already own: they get an \u201cin library\u201d badge, the "
+        "songs you already own: they get an “in library” badge, the "
         "rest go on the want-list, and playlists export as M3U files that point "
         "at your files. It doesn't change how songs are recognized. If you use "
         "Plex, leave this blank: Plex is used for the same things."
+    ),
+    "Spotify": (
+        "Optional. Lets MusicGuru create and add to playlists in your Spotify "
+        "account. You need a free Spotify developer app for the values below; "
+        "then click “Connect Spotify” under Integrations."
+    ),
+    "Auto-playlist": (
+        "Optional. Adds every song MusicGuru hears to one playlist on each "
+        "service you turn on, so you end up with a running playlist of what was "
+        "played. Each song is added once. If a service is down, songs wait in a "
+        "queue and are added later."
+    ),
+    "Tidal artist export": (
+        "Optional. Once a day, writes a text file of Tidal links, one for each "
+        "artist you've heard, for example to follow them in Tidal. Needs Tidal "
+        "connected under Integrations. The “Run export now” button "
+        "below the settings runs it straight away."
+    ),
+    "Last.fm": (
+        "Optional. With just an API key, MusicGuru fills in the album, genre and "
+        "length that Shazam often leaves out; the length is what drives the "
+        "progress bar. Add the secret and session key too to scrobble plays to "
+        "your Last.fm profile."
+    ),
+    "Recognition": (
+        "MusicGuru remembers songs Shazam has identified, so when one plays again "
+        "it can recognize it on this machine without asking Shazam. These numbers "
+        "control how close a match has to be. The defaults were tuned on real "
+        "recordings; change them only if you see wrong matches."
+    ),
+    "Web login": "The account used to sign in to this console.",
+    "Watchdog": (
+        "Optional. Sends you an alert if MusicGuru stops hearing anything, "
+        "for example because the microphone was unplugged."
     ),
 }
 
 # Shown under a single field.
 FIELD_HELP = {
+    # Logging
+    "AR_LOG_LEVEL": (
+        "How much to write to the log. INFO is normal. DEBUG adds a line for "
+        "every audio segment, which helps with troubleshooting but is noisy. "
+        "WARNING logs only problems."
+    ),
+    "AR_LOG_FILE": "Where the log file is written, in addition to the console output.",
+    "AR_LOG_BACKUP_DAYS": (
+        "The log file starts afresh each day; this many past days are kept and "
+        "older ones deleted."
+    ),
+    "AR_LOG_COLOR": (
+        "Coloured log output. auto colours it only when you're watching it in a "
+        "terminal; always or never force it on or off."
+    ),
+
+    # Display
+    "AR_DISPLAY_ENABLED": "Turn on only if a screen is attached to this machine.",
+    "AR_DISPLAY_W": "The screen's width in pixels. Cover art and titles are drawn at this size.",
+    "AR_DISPLAY_H": "The screen's height in pixels.",
+    "AR_DISPLAY_CMD": (
+        "The program that puts the image on screen. Leave blank to use feh on a "
+        "desktop, or fbi/fbv on a screen without one. For your own command, use "
+        "{file} for the image path, and {w} and {h} for the size."
+    ),
+    "AR_DISPLAY_FB": (
+        "The screen device fbi/fbv draw to when there's no desktop. Almost "
+        "always /dev/fb0."
+    ),
+    "AR_DISPLAY_ART_PERCENT": (
+        "How much of the screen the cover fills. 100 is as large as fits; lower "
+        "values leave a border around it."
+    ),
+    "AR_DISPLAY_SCALE": (
+        "Off: the image is drawn at exactly the width and height above. On: the "
+        "viewer stretches it to fill the screen, useful if those numbers don't "
+        "match the screen."
+    ),
+
+    # Capture
+    "AR_ALSA_DEVICE": (
+        "The audio input to record from, e.g. hw:1,0 or a device name from the "
+        "list. If recognition hears only silence, this is usually what's wrong."
+    ),
+    "AR_CAPTURE_CHANNELS": (
+        "1 for a microphone. 2 for a stereo line-in or USB audio input; some of "
+        "those refuse to record in mono. Stereo is mixed down to mono anyway."
+    ),
+    "AR_SAMPLE_RATE": (
+        "44100 works with almost every device. Change it only if the device "
+        "refuses to record at that rate."
+    ),
+
+    # Plex
+    "AR_PLEX_BASE_URL": "Your Plex server's address, e.g. http://192.168.1.10:32400.",
+    "AR_PLEX_TOKEN": (
+        "Your Plex access token (X-Plex-Token). Plex's support article "
+        "“Finding an authentication token” shows how to get it."
+    ),
+    "AR_PLEX_VERIFY_SSL": (
+        "Check the server's HTTPS certificate. Turn off if the address above is "
+        "https:// with an IP address, since Plex's certificate won't match it."
+    ),
+    "AR_PLEX_MUSIC_SECTION": (
+        "Which Plex library holds your music, if you have more than one. Leave "
+        "blank to use the first music library."
+    ),
+    "AR_PLEX_CONCURRENCY": (
+        "How many songs are looked up in Plex at once when building the "
+        "want-list. Higher is faster; lower it if Plex struggles."
+    ),
+
+    # Local library
     "AR_LOCAL_LIBRARY_PATH": (
         "Full path to the folder, e.g. /srv/music. Leave blank to turn this off. "
         "The first scan of a big folder can take a while; until it finishes, "
@@ -105,8 +227,106 @@ FIELD_HELP = {
         "new or changed files. Only used when a music folder is set. The default "
         "is fine; keep it on this machine's own disk, not a network share."
     ),
-}
 
+    # Spotify
+    "AR_SPOTIFY_CLIENT_ID": (
+        "From the app you create at developer.spotify.com/dashboard (free)."
+    ),
+    "AR_SPOTIFY_CLIENT_SECRET": "From the same Spotify app, next to the client ID.",
+    "AR_SPOTIFY_REDIRECT_URI": (
+        "This console's address followed by /spotify/callback, e.g. "
+        "http://192.168.1.50:8000/spotify/callback. Add exactly the same address "
+        "to the Spotify app's redirect URIs."
+    ),
+    "AR_SPOTIFY_PLAYLIST_PUBLIC": (
+        "Make playlists MusicGuru creates on Spotify public. Off keeps them private."
+    ),
+
+    # Auto-playlist
+    "AR_AUTO_PLAYLIST_NAME": (
+        "The playlist's name on every service. It's created if it doesn't exist."
+    ),
+    "AR_AUTO_PLAYLIST_MIN_PLAYS": (
+        "Add a song only once it has been heard this many times. 1 adds every "
+        "song; higher keeps one-offs out."
+    ),
+    "AR_AUTO_PLAYLIST_SPOTIFY": "Needs Spotify connected under Integrations.",
+    "AR_AUTO_PLAYLIST_TIDAL": "Needs Tidal connected under Integrations.",
+    "AR_AUTO_PLAYLIST_PLEX": (
+        "Needs Plex set up above. Only songs found in your Plex library can be added."
+    ),
+
+    # Tidal artist export
+    "AR_TIDAL_ARTIST_EXPORT_ENABLED": "Run the export automatically every day.",
+    "AR_TIDAL_ARTIST_EXPORT_PATH": (
+        "Where to write the file, e.g. /home/pi/tidal-artists.txt. It's "
+        "replaced each time."
+    ),
+    "AR_TIDAL_ARTIST_EXPORT_TIME": "When to run each day, e.g. 03:00.",
+    "AR_TIDAL_ARTIST_EXPORT_MIN_PLAYS": (
+        "Leave out artists heard fewer times than this. 0 includes every artist."
+    ),
+    "AR_TIDAL_ARTIST_EXPORT_HOOK": (
+        "A command to run after each export, e.g. a script that copies the file "
+        "somewhere. It gets the file's path as its last argument and in "
+        "AR_EXPORT_FILE. Leave blank for none."
+    ),
+
+    # Last.fm
+    "AR_LASTFM_API_KEY": (
+        "Create one free at last.fm/api/account/create. Enough on its own for "
+        "filling in album, genre and length."
+    ),
+    "AR_LASTFM_SECRET": "Shown with the API key. Only needed for scrobbling.",
+    "AR_LASTFM_SESSION_KEY": (
+        "Only needed for scrobbling. With the key and secret saved, run "
+        "python3 -m audio_recognition.scrobble from MusicGuru's folder on the "
+        "machine it runs on. Open the link it prints, approve MusicGuru, press "
+        "Enter, and paste the key it prints here."
+    ),
+    "AR_SCROBBLE": (
+        "Send plays to your Last.fm profile. Uses Last.fm's rule: a play counts "
+        "once you've heard half the song or 4 minutes, and never under 30 seconds."
+    ),
+
+    # Recognition
+    "AR_LOCAL_RECOGNITION": (
+        "Recognize songs heard before on this machine, so fewer go to Shazam. "
+        "Needs the fpcalc program from Chromaprint (on Debian, Ubuntu and "
+        "Raspberry Pi OS: the libchromaprint-tools package); without it this "
+        "stays off and everything goes to Shazam."
+    ),
+    "AR_FP_MATCH_THRESHOLD": (
+        "How similar (0 to 1) a recording must be to a remembered song to count "
+        "as that song. Default 0.88. Lower values catch more repeats but make "
+        "more wrong matches."
+    ),
+    "AR_FP_SURE_THRESHOLD": (
+        "Matches at least this close (default 0.94) are used without asking "
+        "Shazam. Closer matches below this are used only if Shazam agrees."
+    ),
+    "AR_FP_MAX_SELF_SIM": (
+        "Recordings that sound the same all the way through (background noise, "
+        "a crowd, wind, a drone) can resemble any song, so above this score "
+        "(default 0.75) they skip the local check and go to Shazam. Lower skips more."
+    ),
+
+    # Web login
+    "AR_WEB_USER": "The username for signing in to this console.",
+    "AR_WEB_PASSWORD": (
+        "Type a new password to change it. Leave blank to keep the current one."
+    ),
+
+    # Watchdog
+    "AR_WATCHDOG_SILENCE_MIN": (
+        "Send an alert after this many minutes with no sound. 0 turns it off."
+    ),
+    "AR_NOTIFY_URL": (
+        "Where alerts go: an ntfy topic URL (e.g. https://ntfy.sh/your-topic) "
+        "or a webhook that accepts JSON with a title and message. Leave blank to "
+        "only write alerts to the log."
+    ),
+}
 
 def available() -> bool:
     return bool(config.CONFIG_PATH)

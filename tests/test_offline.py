@@ -181,8 +181,19 @@ def test_finalize():
     check("no current play: finalize is a no-op", True)
 
 
+def test_config_help():
+    # Every setting on the Config page explains itself.
+    from audio_recognition.webapp import envedit
+    missing = [k for k, *_ in envedit.SCHEMA if not envedit.FIELD_HELP.get(k)]
+    check("every Config page setting has help text", not missing, str(missing))
+    sections = {sec for *_, sec in envedit.SCHEMA}
+    stray = set(envedit.SECTION_HELP) - sections
+    check("section help only names real sections", not stray, str(stray))
+
+
 if __name__ == "__main__":
-    for t in (test_sign, test_corrections, test_spool, test_publish, test_finalize):
+    for t in (test_sign, test_corrections, test_spool, test_publish, test_finalize,
+              test_config_help):
         print(f"\n== {t.__name__} ==")
         t()
     print("\n" + ("ALL PASSED" if not FAILS else f"FAILURES: {FAILS}"))

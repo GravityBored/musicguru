@@ -25,10 +25,14 @@ log = logging.getLogger("audio_recognition.local_library")
 
 _lock = threading.Lock()
 _index: dict[str, dict] | None = None   # norm(title) -> { norm(artist): filepath }
+_files: dict[str, list] = {}            # relpath -> [mtime, size, artist, title]
+_root: str | None = None                # the folder _index and _files describe
 _scan_thread: threading.Thread | None = None
 _CACHE_VERSION = 1
-# relpath -> [mtime, size, artist, title]; only touched by the scan thread
-_files: dict[str, list] = {}
+
+
+class _Superseded(Exception):
+    """The music folder setting changed while its scan was running."""
 
 
 def configured() -> bool:
@@ -136,6 +140,8 @@ def _refresh(old: dict[str, list], root: str) -> tuple[dict[str, list], int, int
     files: dict[str, list] = {}
     read = 0
     for rel, mtime, size in _walk(root, _exts()):
+        if config.LOCAL_LIBRARY_PATH != root:
+            raise _Superseded()
         prev = old.get(rel)
         if prev and prev[0] == mtime and prev[1] == size:
             files[rel] = prev
@@ -147,52 +153,69 @@ def _refresh(old: dict[str, list], root: str) -> tuple[dict[str, list], int, int
     return files, read, removed
 
 
-def _scan() -> dict:
-    """Refresh the file list against the cache and return a fresh index."""
-    global _files
-    root = config.LOCAL_LIBRARY_PATH
+def _scan(root: str) -> tuple[dict[str, list], dict]:
+    """Bring root's file list up to date (reusing cached tags) and save it.
+    Returns (files, index)."""
     t0 = time.monotonic()
-    old = _files or _load_cache(root)
+    old = _files if _root == root else _load_cache(root)
     files, read, removed = _refresh(old, root)
     if read or removed or len(files) != len(old):
         _save_cache(root, files)
-    _files = files
     idx = _build_index(files, root)
     log.info("Local library scanned in %.0f s: %d files (%d tags read, %d removed), "
              "%d distinct titles under %s",
              time.monotonic() - t0, len(files), read, removed, len(idx), root)
-    return idx
+    return files, idx
+
+
+def _install(root: str, files: dict[str, list], idx: dict) -> None:
+    """Make this the live index, unless the music folder setting has moved on."""
+    global _index, _files, _root
+    with _lock:
+        if root == config.LOCAL_LIBRARY_PATH:
+            _index, _files, _root = idx, files, root
 
 
 def index() -> dict | None:
     """The index, scanning first if needed (blocks). Lookups use _ready_index()."""
-    global _index
     if not configured():
         return None
-    with _lock:
-        if _index is None:
-            try:
-                _index = _scan()
-            except Exception as e:
-                log.warning("Local library scan failed: %s", e)
-                return None
+    if _index is None:
+        rescan()
     return _index
 
 
-def _load_then_refresh() -> None:
-    """Scan thread: serve the cached index at once, then bring it up to date."""
-    global _index, _files
+def rescan() -> None:
+    """Rebuild the index; the old one keeps serving lookups until it's done."""
+    if not configured():
+        return
     root = config.LOCAL_LIBRARY_PATH
-    if _index is None:
-        cached = _load_cache(root)
-        if cached:
-            idx = _build_index(cached, root)
-            with _lock:
-                if _index is None:
-                    _files, _index = cached, idx
-            log.info("Local library loaded from cache: %d files, %d distinct titles",
-                     len(cached), len(idx))
-    rescan()
+    try:
+        files, idx = _scan(root)
+    except _Superseded:
+        log.info("Music folder changed; stopped scanning %s", root)
+        return
+    except Exception as e:
+        log.warning("Local library scan failed: %s", e)
+        return
+    _install(root, files, idx)
+
+
+def _load_then_refresh() -> None:
+    """Scan thread: serve the cached index at once, then bring it up to date.
+    If the music folder setting changes meanwhile, start over on the new one."""
+    while configured():
+        root = config.LOCAL_LIBRARY_PATH
+        if _root != root:
+            cached = _load_cache(root)
+            if cached:
+                idx = _build_index(cached, root)
+                _install(root, cached, idx)
+                log.info("Local library loaded from cache: %d files, %d distinct titles",
+                         len(cached), len(idx))
+        rescan()
+        if config.LOCAL_LIBRARY_PATH == root:
+            return
 
 
 def start_background_scan() -> None:
@@ -209,25 +232,22 @@ def start_background_scan() -> None:
     log.info("Local library refresh started in background: %s", config.LOCAL_LIBRARY_PATH)
 
 
+def reset() -> None:
+    """Apply a changed music folder setting (called after the config is reloaded):
+    drop the old folder's index and index the new one in the background."""
+    global _index, _files, _root
+    if config.LOCAL_LIBRARY_PATH == _root:
+        return
+    with _lock:
+        _index, _files, _root = None, {}, None
+    start_background_scan()
+
+
 def _ready_index() -> dict | None:
     """The index if it's built; otherwise kick off a scan and return None."""
     if _index is None:
         start_background_scan()
     return _index
-
-
-def rescan() -> None:
-    """Rebuild the index; the old one keeps serving lookups until it's done."""
-    global _index
-    if not configured():
-        return
-    try:
-        fresh = _scan()
-    except Exception as e:
-        log.warning("Local library rescan failed: %s", e)
-        return
-    with _lock:
-        _index = fresh
 
 
 def _lookup(artist: str, title: str):

@@ -701,6 +701,8 @@ def config_save():
             _db.reset_pool()
             _display.apply_display_setting()
             autoplaylist.refresh_membership()   # playlist name may have changed
+            from ..services import local_library
+            local_library.reset()               # music folder may have changed
             msg = "Saved and applied — no restart needed."
         except Exception as e:
             log.warning("Config reload failed: %s", e)
