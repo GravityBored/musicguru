@@ -65,6 +65,7 @@ SCHEMA = [
     ("AR_LOCAL_RECOGNITION", "Local fingerprint cache", "bool", "Recognition"),
     ("AR_FP_MATCH_THRESHOLD", "Match threshold (0-1)", "text", "Recognition"),
     ("AR_FP_SURE_THRESHOLD", "Trust without Shazam at (0-1)", "text", "Recognition"),
+    ("AR_FP_MAX_SELF_SIM", "Skip uniform/noisy audio above (0-1)", "text", "Recognition"),
 
     ("AR_WEB_USER", "Login username", "text", "Web login"),
     ("AR_WEB_PASSWORD", "New password (blank = unchanged)", "secret", "Web login"),

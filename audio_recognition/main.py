@@ -177,6 +177,7 @@ async def loop_pipeline() -> None:
         # cache when Shazam is the one that ends up identifying the track.
         fp_ints = None
         track = None
+        asked_shazam = False
         if fingerprint.available():
             fp_ints = await asyncio.to_thread(fingerprint.compute, path)
             if fp_ints:
@@ -191,15 +192,21 @@ async def loop_pipeline() -> None:
                     track._local = True
                     log.debug("Local match %.2f: %s", score, track.ident)
                     # A middling local score is often a different song that
-                    # happens to fingerprint alike. Let Shazam overrule it.
+                    # happens to fingerprint alike, so it only counts if Shazam
+                    # agrees. Shazam's answer wins; if Shazam hears nothing the
+                    # segment is a miss -- those are the quiet/ambient stretches
+                    # where the local guess was most often wrong.
                     if score < config.FP_SURE_THRESHOLD:
                         shz = await recognize(path)
-                        if shz:
-                            if shz.match_key != track.match_key:
-                                log.info("Local match %.2f overruled by Shazam: %s -> %s",
-                                         score, track.ident, shz.ident)
-                            track = shz
-        if track is None:
+                        asked_shazam = True
+                        if shz and shz.match_key != track.match_key:
+                            log.info("Local match %.2f overruled by Shazam: %s -> %s",
+                                     score, track.ident, shz.ident)
+                        elif not shz:
+                            log.debug("Local match %.2f unconfirmed (Shazam: no match): %s",
+                                      score, track.ident)
+                        track = shz
+        if track is None and not asked_shazam:
             track = await recognize(path)
 
         # A quiet source misses far more often. Rather than give up on it, join

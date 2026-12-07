@@ -187,6 +187,13 @@ FP_MATCH_THRESHOLD = _env_float("AR_FP_MATCH_THRESHOLD", 0.88)
 # FP_MATCH_THRESHOLD and this, Shazam is asked first and wins if it answers;
 # the local match is used only when Shazam comes back empty.
 FP_SURE_THRESHOLD = _env_float("AR_FP_SURE_THRESHOLD", 0.94)
+# Low-information gate. A fingerprint that looks like itself shifted by a few
+# frames (ambient noise, crowd, wind, a sustained drone) looks like every other
+# such clip too, so it can't identify anything: measured on the stored refs,
+# 67 of the 69 cross-track pairs scoring >= 0.80 involved one of these, while
+# only ~7% of refs exceed 0.75. Segments above this skip local matching (Shazam
+# decides) and are never stored; stored refs above it are ignored.
+FP_MAX_SELF_SIM = _env_float("AR_FP_MAX_SELF_SIM", 0.75)
 # How many reference fingerprints to keep per track. Different parts of a song
 # fingerprint differently, so several references raise the local hit rate.
 FP_MAX_PER_TRACK = _env_int("AR_FP_MAX_PER_TRACK", 8)

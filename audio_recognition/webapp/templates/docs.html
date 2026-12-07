@@ -354,7 +354,8 @@
     <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
     <tr><td><code>AR_LOCAL_RECOGNITION</code></td><td><code>1</code></td><td>Use the fingerprint cache before Shazam</td></tr>
     <tr><td><code>AR_FP_MATCH_THRESHOLD</code></td><td><code>0.88</code></td><td>Similarity to accept a local match</td></tr>
-    <tr><td><code>AR_FP_SURE_THRESHOLD</code></td><td><code>0.94</code></td><td>Local matches below this are checked with Shazam first; Shazam wins if it answers</td></tr>
+    <tr><td><code>AR_FP_SURE_THRESHOLD</code></td><td><code>0.94</code></td><td>Local matches below this count only if Shazam confirms them</td></tr>
+    <tr><td><code>AR_FP_MAX_SELF_SIM</code></td><td><code>0.75</code></td><td>Segments whose fingerprint is this uniform (noise, crowd, drones) skip local matching and are never stored</td></tr>
     <tr><td><code>AR_FP_MAX_PER_TRACK</code></td><td><code>8</code></td><td>Reference fingerprints kept per track</td></tr>
     <tr><td><code>AR_FP_LENGTH_SEC</code></td><td><code>10</code></td><td>Seconds fpcalc hashes per segment</td></tr>
     <tr><td><code>AR_COVER_CACHE</code></td><td><code>1</code></td><td>Enable the cover cache</td></tr>

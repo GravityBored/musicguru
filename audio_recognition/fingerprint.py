@@ -98,6 +98,34 @@ def _similarity(a: list[int], b: list[int]) -> float:
     return best
 
 
+def self_similarity(ints: list[int]) -> float:
+    """Mean similarity of a fingerprint to itself shifted 2..8 frames. Music
+    with movement scores ~0.65; stationary sound (noise, crowd, drones) ~0.8+."""
+    sims = []
+    for k in range(2, 9):
+        n = len(ints) - k
+        if n < 8:
+            break
+        diff = sum((ints[i] ^ ints[i + k]).bit_count() for i in range(n))
+        sims.append(1.0 - diff / (n * 32))
+    return sum(sims) / len(sims) if sims else 1.0
+
+
+def informative(ints: list[int]) -> bool:
+    """False for a fingerprint too uniform to tell one recording from another."""
+    return bool(ints) and self_similarity(ints) <= config.FP_MAX_SELF_SIM
+
+
+def _add_to_index(fp_id: int, key: str, ints: list[int]) -> None:
+    # Caller holds _lock. Low-information refs are kept in the DB but never
+    # indexed, so they can't be matched.
+    if not informative(ints):
+        return
+    _fps[fp_id] = (key, ints)
+    for v in ints:
+        _index.setdefault((v >> 8) & _SUB_MASK, []).append(fp_id)
+
+
 # --- index ---------------------------------------------------------------
 
 def load() -> None:
@@ -110,13 +138,12 @@ def load() -> None:
         _index, _fps = {}, {}
         mx = 0
         for fp_id, key, ints in fps:
-            _fps[fp_id] = (key, ints)
-            for v in ints:
-                _index.setdefault((v >> 8) & _SUB_MASK, []).append(fp_id)
+            _add_to_index(fp_id, key, ints)
             mx = max(mx, fp_id)
         _next_id = mx + 1
-    log.info("Local recognition primed: %d tracks, %d fingerprints.",
-             len(known), len(fps))
+        usable = len(_fps)
+    log.info("Local recognition primed: %d tracks, %d fingerprints "
+             "(%d skipped as low-information).", len(known), usable, len(fps) - usable)
 
 
 def match(ints: list[int]) -> tuple[dict, float] | None:
@@ -124,6 +151,10 @@ def match(ints: list[int]) -> tuple[dict, float] | None:
     threshold, or None. meta is a dict with title/artist/album/genre/duration/
     cover_url."""
     if not ints:
+        return None
+    if not informative(ints):
+        log.debug("Local match skipped: low-information segment (self-sim %.2f)",
+                  self_similarity(ints))
         return None
     with _lock:
         counts: dict[int, int] = {}
@@ -156,6 +187,10 @@ def remember(match_key: str, meta: dict, ints: list[int]) -> None:
     db.upsert_known_track(match_key, meta)
     with _lock:
         _known[match_key] = dict(meta)
+    # A noise-like segment would only ever produce false matches.
+    if not informative(ints):
+        return
+    with _lock:
         # Don't store a fingerprint we already effectively have.
         for fid, (k, fp) in _fps.items():
             if k == match_key and _similarity(ints, fp) >= 0.95:
@@ -165,6 +200,4 @@ def remember(match_key: str, meta: dict, ints: list[int]) -> None:
         return
     with _lock:
         _known[match_key] = dict(meta)
-        _fps[fp_id] = (match_key, ints)
-        for v in ints:
-            _index.setdefault((v >> 8) & _SUB_MASK, []).append(fp_id)
+        _add_to_index(fp_id, match_key, ints)
