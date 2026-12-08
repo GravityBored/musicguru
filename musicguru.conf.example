@@ -53,6 +53,10 @@ AR_FP_LENGTH_SEC=10
 # Store re-encoded covers in MySQL so art survives a lost disk cache and is
 # never re-fetched from the internet.
 AR_COVER_DB=1
+# Song arrived with no cover, and no earlier play of it has one? Look it up by
+# artist and title on iTunes, then the MusicBrainz Cover Art Archive. Sends the
+# title and artist to those services; 0 keeps everything local.
+AR_COVER_LOOKUP=1
 
 # --- Web console login (optional) ----------------------------------------
 # Set a password to require an interactive login. Hash is preferred; generate:

@@ -1075,6 +1075,38 @@ def update_play_cover(play_id, cover_url: str, album: str = None) -> None:
         log.warning("update_play_cover failed: %s", e)
 
 
+def songs_without_cover() -> list[tuple[str, str]]:
+    """(title, artist) of songs none of whose plays has a cover. Case-insensitive."""
+    try:
+        with _cursor() as (_c, cur):
+            cur.execute(
+                "SELECT MIN(title), MIN(artist) FROM recognized_songs "
+                "GROUP BY LOWER(title), LOWER(artist) "
+                "HAVING SUM(cover_url IS NOT NULL AND cover_url <> '') = 0"
+            )
+            return [(t, a) for t, a in cur.fetchall() if t and a]
+    except mysql.connector.Error as e:
+        log.warning("songs_without_cover failed: %s", e)
+        return []
+
+
+def set_song_cover(title: str, artist: str, cover_url: str) -> int:
+    """Give every play of this song that has no cover this one. Returns rows changed."""
+    try:
+        with _cursor() as (conn, cur):
+            cur.execute(
+                "UPDATE recognized_songs SET cover_url = %s "
+                "WHERE LOWER(title) = LOWER(%s) AND LOWER(artist) = LOWER(%s) "
+                "AND (cover_url IS NULL OR cover_url = '')",
+                (cover_url, title, artist),
+            )
+            conn.commit()
+            return cur.rowcount
+    except mysql.connector.Error as e:
+        log.warning("set_song_cover failed: %s", e)
+        return 0
+
+
 def get_cover_url(play_id: int) -> str | None:
     try:
         with _cursor() as (_c, cur):

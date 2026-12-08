@@ -171,6 +171,10 @@ COVER_MAX_PX = _env_int("AR_COVER_MAX_PX", 500)
 # lost disk cache and never has to be re-fetched from the internet. The disk
 # cache stays as a fast front layer; the DB is the durable source of truth.
 COVER_DB_ENABLED = _env_bool("AR_COVER_DB", True)
+# When a song arrives with no cover and no earlier play of it has one, look
+# one up by artist and title on iTunes, then MusicBrainz / Cover Art Archive.
+# Sends the title and artist to those services; set 0 to keep it all local.
+COVER_LOOKUP = _env_bool("AR_COVER_LOOKUP", True)
 
 # --- local recognition (fingerprint cache) -------------------------------
 # Identify a track that has been heard before WITHOUT calling Shazam, by

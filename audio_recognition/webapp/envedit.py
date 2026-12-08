@@ -28,6 +28,7 @@ SCHEMA = [
     ("AR_DISPLAY_FB", "Framebuffer device", "text", "Display"),
     ("AR_DISPLAY_ART_PERCENT", "Album art size (% of screen)", "int", "Display"),
     ("AR_DISPLAY_SCALE", "Let the viewer stretch to fill the screen", "bool", "Display"),
+    ("AR_COVER_LOOKUP", "Look up missing covers online", "bool", "Cover art"),
 
     ("AR_ALSA_DEVICE", "Capture device (arecord -D)", "text", "Capture"),
     ("AR_CAPTURE_CHANNELS", "Channels (1 mic, 2 line-in)", "int", "Capture"),
@@ -181,6 +182,13 @@ FIELD_HELP = {
         "Off: the image is drawn at exactly the width and height above. On: the "
         "viewer stretches it to fill the screen, useful if those numbers don't "
         "match the screen."
+    ),
+
+    "AR_COVER_LOOKUP": (
+        "When Shazam returns a song without a cover and no earlier play of it has "
+        "one, search for it on iTunes and then the MusicBrainz Cover Art Archive. "
+        "This sends the song's title and artist to those services. Covers found "
+        "also show in the history, even with no screen attached."
     ),
 
     # Capture

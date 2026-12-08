@@ -6,7 +6,7 @@ import sys
 import time
 from threading import Thread
 
-from . import autoplaylist, config, corrections, covers, fingerprint, notify, publish, scrobble, state
+from . import autoplaylist, config, corrections, cover_lookup, covers, fingerprint, notify, publish, scrobble, state
 from .audio import capture
 from .audio.capture import record_and_normalize
 from . import config
@@ -315,6 +315,10 @@ async def loop_pipeline() -> None:
             })
 
             await _show(track)
+            if not track.cover_url and config.COVER_LOOKUP:
+                # Neither the recognizer nor an earlier play had a cover: look
+                # one up online without holding up recognition.
+                _background(_lookup_cover(track, play_id))
         elif track.cover_url and state.set_cover(track.cover_url, track.album):
             # Same song still playing, but it started without artwork and this
             # segment's match has some: put it on screen and on the play row.
@@ -322,6 +326,32 @@ async def loop_pipeline() -> None:
             log.info("Cover art found for %s", track.ident)
             await asyncio.to_thread(update_play_cover, play_id, track.cover_url, track.album)
             await _show(track)
+
+
+_tasks: set = set()
+
+
+def _background(coro) -> None:
+    """Run a coroutine alongside the loop, keeping a reference until it's done."""
+    task = asyncio.create_task(coro)
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+async def _lookup_cover(track, play_id) -> None:
+    """Find a cover online for a play that has none; save it, and show it if the
+    song is still playing."""
+    try:
+        url = await asyncio.to_thread(cover_lookup.find, track.artist, track.title)
+        if not url:
+            return
+        await asyncio.to_thread(update_play_cover, play_id, url)
+        current_id, _started, _cur = state.current_play_meta()
+        if current_id == play_id and state.set_cover(url):
+            track.cover_url = url
+            await _show(track)
+    except Exception:
+        log.exception("Cover lookup failed for %s", track.ident)
 
 
 async def _show(track) -> None:
