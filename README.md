@@ -225,6 +225,9 @@ variables are below.
 | `AR_SAMPLE_RATE` | `44100` | Capture sample rate |
 | `AR_SILENCE_THRESHOLD_DB` | `-45` | Below this dBFS a segment is silence |
 | `AR_SILENCE_RESET_SEGMENTS` | `5` | Silent segments before now-playing clears |
+| `AR_LOG_FILE` | `/var/log/musicguru.log` | Log file (falls back to the app folder if not writable) |
+| `AR_LOG_BACKUP_DAYS` | `14` | Days of logs kept; the log rotates at midnight |
+| `AR_LOG_LEVEL` | `INFO` | Log level |
 
 ### Recognition & enrichment
 
@@ -459,6 +462,10 @@ Last.fm lookups stop until the next restart.
   MySQL restart mid-session doesn't punch holes in the history.
 - **Auto-migrations.** New columns and tables are created if missing at startup;
   upgrading is just pulling and restarting.
+- **Daily logs.** The log rotates at local midnight: today's lines are in
+  `musicguru.log`, and each earlier day is in `musicguru.log.YYYY-MM-DD`.
+  `AR_LOG_BACKUP_DAYS` days are kept (14 by default) and older files are deleted,
+  so the logs stay at a few tens of MB.
 - **Graceful degradation.** Missing `fpcalc`, missing paho-mqtt, unset
   credentials — each disables only its own feature and logs a note.
 

@@ -335,7 +335,8 @@
   capture device and format are read per segment, service clients reconnect, logging handlers
   are rebuilt, and the database pool is recreated on demand.</p>
   <p><b>Logging.</b> Logs go to <code>/var/log/musicguru.log</code> (override with
-  <code>AR_LOG_FILE</code>), rotated daily with <code>AR_LOG_BACKUP_DAYS</code> days kept
+  <code>AR_LOG_FILE</code>), rotated at midnight into one file per day
+  (<code>musicguru.log.YYYY-MM-DD</code>), with <code>AR_LOG_BACKUP_DAYS</code> days kept
   (default 14). If that path isn't writable it falls back to the app directory, then the user
   state dir. Level is <code>AR_LOG_LEVEL</code> (default INFO).</p>
 

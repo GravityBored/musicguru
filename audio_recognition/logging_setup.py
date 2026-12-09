@@ -147,8 +147,12 @@ def _open_file_handler(fmt):
             parent = os.path.dirname(path)
             if parent:
                 os.makedirs(parent, exist_ok=True)
+            # Roll over at local midnight, so each musicguru.log.YYYY-MM-DD holds
+            # exactly that calendar day. (when="D" rolled 24 h after the file was
+            # started, so files split mid-evening, mixed two days, and were named
+            # for the day they began.) Older files beyond the limit are deleted.
             fh = TimedRotatingFileHandler(
-                path, when="D", interval=1, backupCount=config.LOG_BACKUP_DAYS)
+                path, when="midnight", interval=1, backupCount=config.LOG_BACKUP_DAYS)
             fh.setFormatter(fmt)
             return fh, path, None
         except OSError as e:

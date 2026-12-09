@@ -158,8 +158,9 @@ FIELD_HELP = {
     ),
     "AR_LOG_FILE": "Where the log file is written, in addition to the console output.",
     "AR_LOG_BACKUP_DAYS": (
-        "The log file starts afresh each day; this many past days are kept and "
-        "older ones deleted."
+        "The log file starts afresh at midnight, and each past day is kept as "
+        "musicguru.log.YYYY-MM-DD. This many days are kept; older ones are "
+        "deleted."
     ),
     "AR_LOG_COLOR": (
         "Coloured log output. auto colours it only when you're watching it in a "
