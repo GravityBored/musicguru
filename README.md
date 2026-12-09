@@ -66,7 +66,7 @@ flowchart LR
   C -- miss --> D[Shazam]
   D --> E
   E --> F[EMA vote<br/>+ lock]
-  F --> G[Enrich<br/>Last.fm / MusicBrainz]
+  F --> G[Enrich<br/>MusicBrainz<br/>+ Last.fm if on]
   G --> H[(MySQL)]
   G --> I[Cover art<br/>disk + DB]
   G --> J[feh display]
@@ -80,16 +80,22 @@ flowchart LR
 2. **Identify.** The segment is fingerprinted with Chromaprint and matched
    against tracks heard before. On a hit, the cached identity is used and
    **Shazam is never called**. On a miss (or when `fpcalc` isn't installed) it
-   falls back to Shazam.
+   falls back to Shazam. Shazam gets a **sliding 12 s window** (the current
+   segment joined to the one before it), because its fingerprint is built for
+   12 s: a lone 6 s clip misses many catalogue tracks the Shazam phone app finds
+   at once. The window still refreshes every segment, so song changes are caught
+   just as fast. A silent segment resets the window.
 3. **Vote & lock.** Results feed an exponential-moving-average vote keyed on a
    *normalized* identity — accents folded, `(Remaster)` / `[Live]` / `feat.`
    variants collapsed — so spelling variants don't split the vote. A track
    "locks" once its weight crosses `AR_EMA_THRESHOLD`, which rejects one-off
    misrecognitions.
-4. **Enrich.** On lock, album/genre/duration that Shazam left blank are filled
-   from Last.fm, with a MusicBrainz fallback purely for duration (which is what
-   makes the now-playing progress dial work). Local-cache hits already carry
-   this and skip the lookup.
+4. **Enrich.** On lock, a duration Shazam left blank is filled from
+   MusicBrainz (which is what makes the now-playing progress dial work). If
+   Last.fm is turned on (`AR_LASTFM_ENABLED=1`, which needs a Last.fm Pro
+   subscription; see [Last.fm](#lastfm-off-by-default)), it is asked first for
+   album, genre and duration. Local-cache hits already carry this and skip the
+   lookup.
 5. **Record & show.** The play is written to MySQL (timestamped in UTC), pushed
    to now-playing, optionally scrobbled/published, and the art is shown on the
    display and served to the console.
@@ -123,8 +129,8 @@ did before.
 
 - **Recognition** — Shazam + a local Chromaprint cache, EMA vote-smoothing, and
   identity normalization that folds remaster/live/`feat.` variants together.
-- **Metadata enrichment** — Last.fm album/genre/duration with a MusicBrainz
-  duration fallback; every lookup is cached.
+- **Metadata enrichment** — duration from MusicBrainz, plus album/genre from
+  Last.fm if you have Last.fm Pro and turn it on; every lookup is cached.
 - **Durable cover art** — covers are re-encoded to capped JPEGs and stored in the
   database *and* a disk cache. The console and the physical display both resolve
   disk → DB → one-time download, so art is never re-fetched from the internet
@@ -139,7 +145,7 @@ did before.
 - **Plex** — check each track against your library, stream in-library tracks
   through a token-free proxy, export M3U playlists, and create/append real Plex
   audio playlists.
-- **Last.fm scrobbling**, **Home Assistant now-playing** (webhook + optional
+- **Last.fm scrobbling** (Last.fm Pro), **Home Assistant now-playing** (webhook + optional
   MQTT), a **silence watchdog** with alerts, and a **Prometheus** `/metrics`
   endpoint.
 - **Login** — optional username/password auth (signed-cookie sessions) plus a
@@ -163,7 +169,8 @@ did before.
 
 **Python** ≥ 3.10 (uses `int.bit_count()`, `X | None` types), plus the packages
 in [`requirements.txt`](requirements.txt): Flask, mysql-connector-python,
-requests, Pillow, pydub, shazamio (and optionally paho-mqtt).
+requests, Pillow, pydub, shazamio ≥ 0.9 (and optionally paho-mqtt). Older
+shazamio releases fingerprint only 10 s of each clip and miss far more tracks.
 
 ---
 
@@ -217,7 +224,6 @@ variables are below.
 | `AR_RECORD_DURATION` | `6` | Seconds per segment |
 | `AR_SAMPLE_RATE` | `44100` | Capture sample rate |
 | `AR_SILENCE_THRESHOLD_DB` | `-45` | Below this dBFS a segment is silence |
-| `AR_QUIET_JOIN_DBFS` | `-27` | A segment recorded below this level that fails to match is joined with the previous quiet miss and retried as one 12 s clip (`-100` disables) |
 | `AR_SILENCE_RESET_SEGMENTS` | `5` | Silent segments before now-playing clears |
 
 ### Recognition & enrichment
@@ -232,9 +238,10 @@ variables are below.
 | `AR_FP_LENGTH_SEC` | `10` | Seconds `fpcalc` hashes per segment |
 | `AR_SHAZAM_TIMEOUT` | `10` | Shazam request timeout (s) |
 | `AR_EMA_ALPHA` / `AR_EMA_THRESHOLD` | `0.5` / `0.7` | Vote smoothing / lock threshold |
-| `AR_ENRICH` | `1` | Fill album/genre/duration on lock (needs `AR_LASTFM_API_KEY`) |
-| `AR_ENRICH_MUSICBRAINZ` | `1` | MusicBrainz duration fallback |
-| `AR_LASTFM_API_KEY` | *(unset)* | Last.fm key for enrichment + scrobbling |
+| `AR_ENRICH` | `1` | Fill missing duration (and album/genre with Last.fm on) on lock |
+| `AR_ENRICH_MUSICBRAINZ` | `1` | Look up missing durations on MusicBrainz |
+| `AR_LASTFM_ENABLED` | `0` | Master switch for every Last.fm call; needs Last.fm Pro (see [Last.fm](#lastfm-off-by-default)) |
+| `AR_LASTFM_API_KEY` | *(unset)* | Last.fm key for enrichment + scrobbling (used only with `AR_LASTFM_ENABLED=1`) |
 
 ### Cover art & display
 
@@ -417,10 +424,23 @@ Each is inert until its variables are set.
   against your library, streams in-library tracks through a token-free
   `/stream/<id>` proxy, exports M3U playlists, and creates/append Plex audio
   playlists.
-- **Last.fm scrobbling** — set `AR_SCROBBLE=1` plus `AR_LASTFM_API_KEY`,
-  `AR_LASTFM_SECRET`, and a one-time session key obtained with
-  `python -m audio_recognition.scrobble`. A play scrobbles once it has run past
-  `AR_SCROBBLE_MIN_SECONDS` and Last.fm's half-track / 4-minute rule.
+- **Last.fm scrobbling** — set `AR_LASTFM_ENABLED=1` and `AR_SCROBBLE=1` plus
+  `AR_LASTFM_API_KEY`, `AR_LASTFM_SECRET`, and a one-time session key obtained
+  with `python -m audio_recognition.scrobble`. A play scrobbles once it has run
+  past `AR_SCROBBLE_MIN_SECONDS` and Last.fm's half-track / 4-minute rule.
+
+### Last.fm: off by default
+
+Last.fm now answers the lookups MusicGuru makes (`track.getInfo`,
+`album.getInfo`) with error 33, *"Pro Required"*, unless the account that owns
+the API key has a paid Last.fm Pro subscription. A free key fails on every song,
+so leaving Last.fm on would only add failed requests. MusicGuru doesn't need it:
+track length comes from MusicBrainz, and cover art from Shazam, iTunes and the
+Cover Art Archive. So every Last.fm feature (album/genre lookups, album trivia,
+release search and scrobbling) sits behind one switch, `AR_LASTFM_ENABLED`
+("Use Last.fm" on the Config page), which is off by default. If you turn it on
+with a key that lacks Pro, the first "Pro Required" answer is logged once and
+Last.fm lookups stop until the next restart.
 - **Home Assistant / now-playing** — `AR_NOWPLAYING_WEBHOOK` receives the current
   track as JSON on every change; with paho-mqtt installed and `AR_MQTT_HOST` set,
   a retained message is also published to `AR_MQTT_TOPIC`.
@@ -501,8 +521,15 @@ ordering.
 - **Local recognition never hits** — confirm `which fpcalc` resolves; install
   `libchromaprint-tools` if not. Every track needs one Shazam identification
   before it can be recognized locally.
-- **Progress dial stuck at 0:00** — duration is missing; enable enrichment
-  (`AR_ENRICH=1` + `AR_LASTFM_API_KEY`).
+- **Progress dial stuck at 0:00** — duration is missing; make sure
+  `AR_ENRICH=1` and `AR_ENRICH_MUSICBRAINZ=1`. Some tracks have no length on
+  MusicBrainz.
+- **Shazam misses songs your phone identifies** — make sure shazamio is 0.9 or
+  newer (`pip show shazamio`); older versions use a 10 s window and miss many
+  catalogue tracks. A mic that hears mostly bass (check that the 1–4 kHz range
+  isn't muffled) also causes misses.
+- **"Shazam rate limited (HTTP 429)" in the log** — too many requests from this
+  address; it clears by itself after a minute or two.
 - **Covers eventually blank** — make sure `AR_COVER_DB=1` so art survives a lost
   disk cache; the DB copy is the durable source of truth.
 - **Console returns 401** — auth is enabled; log in at `/login`, or send the

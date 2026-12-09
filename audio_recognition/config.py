@@ -96,13 +96,8 @@ SILENCE_THRESHOLD_DB = _env_float("AR_SILENCE_THRESHOLD_DB", -45.0)
 NORMALIZATION_HEADROOM_DB = _env_float("AR_NORMALIZATION_HEADROOM_DB", 3.0)
 PEAK_MARGIN_DB = _env_float("AR_PEAK_MARGIN_DB", 1.0)
 DESIRED_AVG_DBFS = _env_float("AR_DESIRED_AVG_DBFS", -18.0)
-# Quiet-source rescue. Below this recorded level the match rate falls off
-# sharply (amplifying a quiet capture can't add back the detail the noise floor
-# buried), so when such a segment misses, it is joined with the previous quiet
-# miss and retried as one 12 s clip -- Shazam fingerprints up to 12 s, and twice
-# the audio is what a weak signal needs. Costs one extra Shazam call per quiet
-# miss. Set very low (e.g. -100) to disable.
-QUIET_JOIN_DBFS = _env_float("AR_QUIET_JOIN_DBFS", -27.0)
+# (AR_QUIET_JOIN_DBFS is gone: every Shazam request is now a sliding 12 s
+# window, see main.py, so the quiet-only 12 s retry it controlled is obsolete.)
 QUIET_BACKOFF_SEC = _env_float("AR_QUIET_BACKOFF_SEC", 1.0)
 POLL_INTERVAL_SEC = _env_float("AR_POLL_INTERVAL_SEC", 1.0)
 # Consecutive silent segments before Now Playing clears and the EMA resets,
@@ -124,7 +119,8 @@ EMA_PRUNE_EPSILON = _env_float("AR_EMA_PRUNE_EPSILON", 1e-3)
 # confirmed track is looked up (Last.fm, same source as backfill_metadata.py)
 # to fill those columns before it is displayed and saved -- which is what makes
 # the Now Playing progress bar work at all, since it divides by duration.
-# Requires AR_LASTFM_API_KEY; without it, enrichment is a no-op.
+# Last.fm is used only when AR_LASTFM_ENABLED=1 (it needs Last.fm Pro);
+# otherwise only MusicBrainz runs, and only to fill a missing duration.
 ENRICH_ENABLED = _env_bool("AR_ENRICH", True)
 # Last.fm's duration field is unreliable. When it comes back empty, fall back to
 # MusicBrainz (no key required, throttled to 1 req/sec) purely for duration.
