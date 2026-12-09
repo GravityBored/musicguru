@@ -20,6 +20,7 @@ import logging
 import requests
 
 from . import config
+from .utils.http import describe_exception, describe_response, redact
 
 log = logging.getLogger("audio_recognition.scrobble")
 _URL = "https://ws.audioscrobbler.com/2.0/"
@@ -50,15 +51,15 @@ def _post(method: str, **params) -> bool:
     try:
         r = requests.post(_URL, data=params, timeout=config.LASTFM_TIMEOUT)
         if r.status_code != 200:
-            log.warning("%s -> HTTP %s: %s", method, r.status_code, r.text[:120])
+            log.warning("Last.fm %s failed: %s", method, describe_response(r))
             return False
         body = r.json()
         if "error" in body:
-            log.warning("%s -> Last.fm error %s: %s", method, body.get("error"), body.get("message"))
+            log.warning("Last.fm %s failed: error %s: %s", method, body.get("error"), body.get("message"))
             return False
         return True
     except (requests.RequestException, ValueError) as e:
-        log.warning("%s failed: %s", method, e)
+        log.warning("Last.fm %s failed: %s", method, describe_exception(e, config.LASTFM_TIMEOUT))
         return False
 
 

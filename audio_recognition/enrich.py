@@ -30,6 +30,7 @@ import unicodedata
 import requests
 
 from . import config
+from .utils.http import describe_exception, describe_response
 
 log = logging.getLogger("audio_recognition.enrich")
 
@@ -83,17 +84,17 @@ def _lastfm(session: requests.Session, method: str, **params) -> dict | None:
     try:
         r = session.get(LASTFM_URL, params=params, timeout=config.LASTFM_TIMEOUT)
     except requests.RequestException as e:
-        log.debug("%s request failed: %s", method, e)
+        log.warning("Last.fm %s failed: %s", method, describe_exception(e, config.LASTFM_TIMEOUT))
         return None
 
     if r.status_code == 429:
-        log.warning("Rate limited by Last.fm; backing off 10s")
+        log.warning("Last.fm %s rate limited (%s); backing off 10 s", method, describe_response(r))
         time.sleep(10)
         return None
     try:
         data = r.json()
     except ValueError:
-        log.debug("%s returned non-JSON (status %s)", method, r.status_code)
+        log.warning("Last.fm %s failed: %s (not JSON)", method, describe_response(r))
         return None
     if "error" in data:
         # 6 = "track not found", which is routine and not worth shouting about.
@@ -106,7 +107,8 @@ def _lastfm(session: requests.Session, method: str, **params) -> dict | None:
                         "Config page to silence this.", method)
             return None
         if data.get("error") != 6:
-            log.debug("Last.fm error %s: %s", data.get("error"), data.get("message"))
+            log.warning("Last.fm %s failed: error %s: %s (HTTP %s)", method,
+                        data.get("error"), data.get("message"), r.status_code)
         return None
     return data
 
@@ -221,15 +223,18 @@ def resolve_musicbrainz_duration(session: requests.Session, artist: str, title: 
             timeout=config.MUSICBRAINZ_TIMEOUT,
         )
     except requests.RequestException as e:
-        log.debug("MusicBrainz request failed: %s", e)
+        log.warning("MusicBrainz duration lookup failed: %s",
+                    describe_exception(e, config.MUSICBRAINZ_TIMEOUT))
         return None
-    if r.status_code == 503:
-        log.debug("MusicBrainz throttled (503)")
+    if r.status_code != 200:
+        # 503 is MusicBrainz's rate limit (1 request/second per client).
+        log.warning("MusicBrainz duration lookup failed: %s%s", describe_response(r),
+                    " (rate limit)" if r.status_code == 503 else "")
         return None
     try:
         data = r.json()
     except ValueError:
-        log.debug("MusicBrainz returned non-JSON (status %s)", r.status_code)
+        log.warning("MusicBrainz duration lookup failed: %s (not JSON)", describe_response(r))
         return None
     return parse_mb_recordings(data, artist)
 
@@ -301,7 +306,8 @@ def enrich_track(track) -> "object":
         try:
             cached = _resolve(track.artist, track.title)
         except Exception as e:  # enrichment must never take down the loop
-            log.warning("Enrichment failed for %s - %s: %s", track.artist, track.title, e)
+            log.warning("Enrichment failed for %s - %s: %s", track.artist, track.title,
+                        describe_exception(e))
             cached = None
         _cache_put(key, cached)
 

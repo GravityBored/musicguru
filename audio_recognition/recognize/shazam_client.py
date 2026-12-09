@@ -1,12 +1,16 @@
 import asyncio
 import logging
 import re
+import time
 import unicodedata
 from dataclasses import dataclass
 
+from aiohttp_retry import ExponentialRetry
 from shazamio import RateLimited, Shazam
+from shazamio.client import HTTPClient
 
 from .. import config
+from ..utils.http import redact
 
 log = logging.getLogger("audio_recognition.recognize")
 
@@ -23,11 +27,25 @@ def _key_norm(s: str) -> str:
 
 _client: Shazam | None = None
 
+# When Shazam answers HTTP 429, stop asking for a while instead of hammering it.
+# The pause starts at _BACKOFF_MIN seconds, doubles on each 429 in a row up to
+# _BACKOFF_MAX, and resets after the next request Shazam accepts.
+_BACKOFF_MIN = 30.0
+_BACKOFF_MAX = 300.0
+_backoff = 0.0
+_paused_until = 0.0
+
 
 def _get_client() -> Shazam:
     global _client
     if _client is None:
-        _client = Shazam()
+        # shazamio's default client retries 429 up to 20 times with exponential
+        # backoff. Under a rate limit that sends several more requests per
+        # segment (keeping us over the limit), and our SHAZAM_TIMEOUT fires
+        # before RateLimited is ever raised, so every 429 was logged as a
+        # timeout. Retry a server error (5xx) once; never retry 429.
+        retry = ExponentialRetry(attempts=2, statuses=set(), retry_all_server_errors=True)
+        _client = Shazam(http_client=HTTPClient(retry_options=retry))
     return _client
 
 
@@ -102,20 +120,29 @@ def parse_track(raw: dict) -> Track:
 
 
 async def recognize(audio_path: str) -> Track | None:
-    """Run Shazam recognition on the given file. Returns None if unrecognized."""
+    """Run Shazam recognition on the given file. Returns None if unrecognized
+    -- or without asking at all while paused after a rate limit."""
+    global _backoff, _paused_until
+    if time.monotonic() < _paused_until:
+        return None
     try:
         res = await asyncio.wait_for(_get_client().recognize(audio_path), timeout=config.SHAZAM_TIMEOUT)
     except asyncio.TimeoutError:
-        log.warning("Shazam timed out after %.1fs", config.SHAZAM_TIMEOUT)
+        log.warning("Shazam: no response within %.1f s (timeout)", config.SHAZAM_TIMEOUT)
         return None
-    except RateLimited as e:
-        # shazamio >= 0.9 raises this on HTTP 429 instead of retrying until our
-        # timeout fires, so a throttle no longer masquerades as a slow response.
-        log.warning("Shazam rate limited (HTTP 429): %s", e)
+    except RateLimited:
+        _backoff = min(_BACKOFF_MAX, _backoff * 2) if _backoff else _BACKOFF_MIN
+        _paused_until = time.monotonic() + _backoff
+        log.warning("Shazam rate limited (HTTP 429); pausing Shazam for %.0f s", _backoff)
         return None
     except Exception as e:
-        log.warning("Shazam error: %s", e)
+        # e.g. FailedDecodeJson carries the HTTP status and the start of the body.
+        log.warning("Shazam request failed: %s", redact(f"{type(e).__name__}: {e}"))
         return None
+
+    if _backoff:
+        log.info("Shazam accepting requests again")
+    _backoff = 0.0
 
     raw = (res or {}).get("track")
     if not raw:

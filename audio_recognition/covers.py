@@ -18,6 +18,7 @@ import requests
 from PIL import Image
 
 from . import config
+from .utils.http import describe_exception, describe_response, redact
 from .storage import db
 
 log = logging.getLogger("audio_recognition.covers")
@@ -114,7 +115,7 @@ def fetch(url: str) -> bytes | None:
     try:
         r = requests.get(url, timeout=config.IMAGE_TIMEOUT, stream=True)
         if r.status_code != 200:
-            log.info("Cover fetch got %s for %s", r.status_code, url)
+            log.warning("Cover download failed: %s (%s)", describe_response(r), redact(url))
             return None
         buf = BytesIO()
         for chunk in r.iter_content(64 * 1024):
@@ -124,7 +125,8 @@ def fetch(url: str) -> bytes | None:
                 return None
         return buf.getvalue()
     except requests.RequestException as e:
-        log.info("Cover fetch failed for %s: %s", url, e)
+        log.warning("Cover download failed: %s (%s)",
+                    describe_exception(e, config.IMAGE_TIMEOUT), redact(url))
         return None
 
 

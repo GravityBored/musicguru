@@ -12,6 +12,7 @@ import logging
 import requests
 
 from . import config
+from .utils.http import describe_exception, describe_response, redact
 
 log = logging.getLogger("audio_recognition.publish")
 
@@ -47,20 +48,23 @@ def publish(payload: dict) -> None:
     body = json.dumps(payload)
     if config.NOWPLAYING_WEBHOOK:
         try:
-            requests.post(
+            r = requests.post(
                 config.NOWPLAYING_WEBHOOK,
                 data=body,
                 headers={"Content-Type": "application/json"},
                 timeout=config.PUBLISH_TIMEOUT,
             )
+            if r.status_code >= 400:
+                log.warning("Now-playing webhook failed: %s", describe_response(r))
         except requests.RequestException as e:
-            log.debug("webhook publish failed: %s", e)
+            log.warning("Now-playing webhook failed: %s",
+                        describe_exception(e, config.PUBLISH_TIMEOUT))
     client = _get_mqtt()
     if client is not None:
         try:
             client.publish(config.MQTT_TOPIC, body, retain=True)
         except Exception as e:
-            log.debug("mqtt publish failed: %s", e)
+            log.warning("MQTT publish failed: %s", redact(f"{type(e).__name__}: {e}"))
 
 
 def now_playing(track: dict) -> None:

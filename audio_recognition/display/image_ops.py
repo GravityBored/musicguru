@@ -12,6 +12,7 @@ import requests
 from PIL import Image, ImageDraw, ImageFont
 
 from .. import config
+from ..utils.http import describe_exception, describe_response, redact
 
 log = logging.getLogger("audio_recognition.display")
 
@@ -54,9 +55,9 @@ def download_image_with_retries(url, retries=config.IMAGE_RETRIES, timeout=confi
                         log.warning("Cover art exceeds %d bytes; aborting", config.IMAGE_MAX_BYTES)
                         return None
                 return buf.getvalue()
-            log.warning("Attempt %d: image download failed with status %s", attempt, resp.status_code)
+            log.warning("Attempt %d: cover download failed: %s", attempt, describe_response(resp))
         except requests.RequestException as e:
-            log.warning("Attempt %d: image download exception: %s", attempt, e)
+            log.warning("Attempt %d: cover download failed: %s", attempt, describe_exception(e, timeout))
         if attempt < retries:  # no pointless sleep after the final attempt
             time.sleep(1)
     return None

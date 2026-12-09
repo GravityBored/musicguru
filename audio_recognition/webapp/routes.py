@@ -9,6 +9,7 @@ from flask import (
 
 from .. import corrections, covers, state
 from .. import config
+from ..utils.http import describe_exception, describe_response, redact
 from .. import library
 from .. import autoplaylist
 from . import auth
@@ -260,9 +261,10 @@ def stream(track_id):
     try:
         upstream = plex.open_stream(match["part_key"], request.headers.get("Range"))
     except requests.RequestException as e:
-        log.warning("Plex stream failed: %s", e)
+        log.warning("Plex stream failed: %s", describe_exception(e, config.PLEX_TIMEOUT))
         abort(502)
     if upstream.status_code >= 400:
+        log.warning("Plex stream failed: HTTP %s %s", upstream.status_code, upstream.reason or "")
         upstream.close()
         abort(upstream.status_code)
 
@@ -323,10 +325,12 @@ def album_trivia():
                     "api_key": config.LASTFM_API_KEY, "format": "json", "autocorrect": 1},
             timeout=config.LASTFM_TIMEOUT,
         )
-        resp.raise_for_status()
         data = resp.json()
+        if resp.status_code != 200 or "error" in data:
+            log.warning("Last.fm album.getInfo failed: %s", describe_response(resp))
+            return jsonify({"trivia": ""})
     except (requests.RequestException, ValueError) as e:
-        log.warning("Last.fm lookup failed: %s", e)
+        log.warning("Last.fm album.getInfo failed: %s", describe_exception(e, config.LASTFM_TIMEOUT))
         return jsonify({"trivia": ""})
 
     summary = ((data.get("album") or {}).get("wiki") or {}).get("summary", "")
@@ -431,7 +435,7 @@ def create_plex_playlist():
     try:
         result = plex.create_or_append_playlist(name, keys)
     except Exception as e:
-        log.warning("Plex playlist failed: %s", e)
+        log.warning("Plex playlist failed: %s", describe_exception(e))
         return jsonify({"error": "Plex rejected the playlist."}), 502
     return jsonify({
         "playlist": name,
@@ -477,7 +481,7 @@ def create_spotify_playlist():
     try:
         result = spotify.create_playlist(name, tracks)
     except Exception as e:
-        log.warning("Spotify playlist failed: %s", e)
+        log.warning("Spotify playlist failed: %s", describe_exception(e))
         return jsonify({"error": str(e)}), 502
     return jsonify({"playlist": name, **result})
 
@@ -515,7 +519,7 @@ def create_tidal_playlist():
     try:
         result = tidal.create_playlist(name, tracks)
     except Exception as e:
-        log.warning("Tidal playlist failed: %s", e)
+        log.warning("Tidal playlist failed: %s", describe_exception(e))
         return jsonify({"error": str(e)}), 502
     return jsonify({"playlist": name, **result})
 

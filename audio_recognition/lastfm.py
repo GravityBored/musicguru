@@ -9,6 +9,7 @@ import logging
 import requests
 
 from . import config
+from .utils.http import describe_exception, describe_response
 
 log = logging.getLogger("audio_recognition.lastfm")
 
@@ -33,8 +34,15 @@ def _get(method, **params):
     params.update({"method": method, "api_key": config.LASTFM_API_KEY,
                    "autocorrect": 1, "format": "json"})
     r = requests.get(_URL, params=params, timeout=8)
-    r.raise_for_status()
-    return r.json()
+    try:
+        data = r.json()
+    except ValueError:
+        raise RuntimeError(describe_response(r) + " (not JSON)") from None
+    # Last.fm reports failures in the body ({"error": 33, "message": ...}),
+    # sometimes with HTTP 200, so check the body before the status.
+    if r.status_code != 200 or "error" in data:
+        raise RuntimeError(describe_response(r))
+    return data
 
 
 def search_releases(artist: str, title: str, limit: int = 12) -> list[dict]:
@@ -54,7 +62,7 @@ def search_releases(artist: str, title: str, limit: int = 12) -> list[dict]:
                         "is_original": True, "cover_url": _largest_image(alb.get("image")),
                         "mbid": alb.get("mbid", "")})
     except Exception as e:
-        log.debug("Last.fm track.getInfo failed: %s", e)
+        log.warning("Last.fm track.getInfo failed: %s", describe_exception(e, 8))
 
     try:
         j = _get("artist.getTopAlbums", artist=artist, limit=25)
@@ -69,7 +77,7 @@ def search_releases(artist: str, title: str, limit: int = 12) -> list[dict]:
             if len(out) >= limit:
                 break
     except Exception as e:
-        log.debug("Last.fm artist.getTopAlbums failed: %s", e)
+        log.warning("Last.fm artist.getTopAlbums failed: %s", describe_exception(e, 8))
 
     return out[:limit]
 

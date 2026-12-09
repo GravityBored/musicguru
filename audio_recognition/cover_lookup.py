@@ -19,6 +19,7 @@ import threading
 import requests
 
 from . import config
+from .utils.http import describe_exception, describe_response
 from .enrich import _lucene_escape, _mb_throttle
 from .textmatch import names_match, norm, query_name, query_title, titles_match
 
@@ -55,9 +56,12 @@ def _itunes(artist: str, title: str) -> str | None:
         # other artists' versions, so ask for plenty.
         r = requests.get(ITUNES_URL, timeout=_TIMEOUT, params={
             "term": term, "media": "music", "entity": "song", "limit": 50})
-        results = r.json().get("results") or [] if r.status_code == 200 else []
+        if r.status_code != 200:
+            log.warning("iTunes cover search failed: %s", describe_response(r))
+            return None
+        results = r.json().get("results") or []
     except (requests.RequestException, ValueError) as e:
-        log.debug("iTunes search failed: %s", e)
+        log.warning("iTunes cover search failed: %s", describe_exception(e, _TIMEOUT))
         return None
     for res in results:
         art = res.get("artworkUrl100")
@@ -76,9 +80,13 @@ def _musicbrainz(artist: str, title: str) -> str | None:
         r = requests.get(MUSICBRAINZ_URL, timeout=_TIMEOUT,
                          params={"query": query, "fmt": "json", "limit": 10},
                          headers={"User-Agent": config.MUSICBRAINZ_USER_AGENT})
-        recs = r.json().get("recordings") or [] if r.status_code == 200 else []
+        if r.status_code != 200:
+            log.warning("MusicBrainz cover search failed: %s%s", describe_response(r),
+                        " (rate limit)" if r.status_code == 503 else "")
+            return None
+        recs = r.json().get("recordings") or []
     except (requests.RequestException, ValueError) as e:
-        log.debug("MusicBrainz search failed: %s", e)
+        log.warning("MusicBrainz cover search failed: %s", describe_exception(e, _TIMEOUT))
         return None
     releases = []
     for rec in recs:
@@ -104,10 +112,12 @@ def _musicbrainz(artist: str, title: str) -> str | None:
             # The archive redirects to the image when a front cover exists.
             h = requests.head(url, timeout=_TIMEOUT, allow_redirects=False)
         except requests.RequestException as e:
-            log.debug("Cover Art Archive check failed: %s", e)
+            log.warning("Cover Art Archive check failed: %s", describe_exception(e, _TIMEOUT))
             continue
         if h.status_code in (301, 302, 307, 308, 200):
             return url
+        if h.status_code != 404:  # 404 = this release has no front cover (routine)
+            log.warning("Cover Art Archive check failed: %s", describe_response(h))
     return None
 
 

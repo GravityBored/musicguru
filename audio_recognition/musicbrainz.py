@@ -15,6 +15,7 @@ import urllib.parse
 import requests
 
 from . import __version__
+from .utils.http import describe_exception, describe_response, redact
 
 log = logging.getLogger("audio_recognition.musicbrainz")
 
@@ -62,7 +63,8 @@ def search_releases(artist: str, title: str, limit: int = 8) -> list[dict]:
         r.raise_for_status()
         data = r.json()
     except Exception as e:
-        log.warning("MusicBrainz lookup failed for %s - %s: %s", artist, title, e)
+        log.warning("MusicBrainz lookup failed for %s - %s: %s", artist, title,
+                    describe_exception(e, 8))
         return []
 
     groups: dict[str, dict] = {}

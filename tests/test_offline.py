@@ -16,6 +16,8 @@ for name, attrs in {
     "pydub": {"AudioSegment": object},
     "pydub.effects": {"normalize": lambda *a, **k: None},
     "shazamio": {"Shazam": object, "RateLimited": type("RateLimited", (Exception,), {})},
+    "shazamio.client": {"HTTPClient": object},
+    "aiohttp_retry": {"ExponentialRetry": object},
 }.items():
     if name not in sys.modules:
         m = types.ModuleType(name)
@@ -191,9 +193,80 @@ def test_config_help():
     check("section help only names real sections", not stray, str(stray))
 
 
+# Shazam rate limit: pause instead of retrying, double the pause, reset on success
+def test_shazam_backoff():
+    from audio_recognition.recognize import shazam_client as sc
+    RateLimited = sys.modules["shazamio"].RateLimited
+    calls = []
+
+    class FakeClient:
+        def __init__(self, outcomes):
+            self.outcomes = outcomes
+
+        async def recognize(self, path):
+            calls.append(path)
+            o = self.outcomes.pop(0)
+            if isinstance(o, Exception):
+                raise o
+            return o
+
+    now = [1000.0]
+    real_mono = sc.time.monotonic
+    sc.time.monotonic = lambda: now[0]
+    sc._backoff, sc._paused_until = 0.0, 0.0
+    try:
+        sc._client = FakeClient([RateLimited("429"), RateLimited("429"), {"track": None}])
+        run = lambda: asyncio.run(sc.recognize("x.wav"))
+        check("429 returns None", run() is None)
+        check("first pause is the minimum", sc._backoff == sc._BACKOFF_MIN, str(sc._backoff))
+        n = len(calls)
+        now[0] += sc._BACKOFF_MIN - 1
+        check("no request while paused", run() is None and len(calls) == n)
+        now[0] += 2
+        run()
+        check("second 429 doubles the pause", sc._backoff == 2 * sc._BACKOFF_MIN, str(sc._backoff))
+        now[0] += 2 * sc._BACKOFF_MIN + 1
+        run()
+        check("an accepted request resets the pause", sc._backoff == 0.0, str(sc._backoff))
+        check("three requests sent in all", len(calls) == 3, str(len(calls)))
+    finally:
+        sc.time.monotonic = real_mono
+        sc._client, sc._backoff, sc._paused_until = None, 0.0, 0.0
+
+
+# Failed API calls are described accurately, and secrets never reach the log
+def test_http_describe():
+    import requests
+    from audio_recognition.utils.http import describe_exception, describe_response, redact
+
+    class R:
+        def __init__(self, status, text):
+            self.status_code, self.text = status, text
+
+    lastfm = R(403, '{"error": 33, "message": "Pro Required - The owner of this API key must have an active Pro subscription"}')
+    check("Last.fm error shows status and message",
+          describe_response(lastfm) == "HTTP 403 Forbidden: error 33: Pro Required - The owner of this API key must have an active Pro subscription",
+          describe_response(lastfm))
+    check("MusicBrainz 503 shows its reason",
+          describe_response(R(503, '{"error": "Your requests are exceeding the allowable rate limit."}'))
+          == "HTTP 503 Service Unavailable: Your requests are exceeding the allowable rate limit.")
+    check("HTML body is reduced to text",
+          describe_response(R(502, "<html><h1>Bad Gateway</h1></html>")) == "HTTP 502 Bad Gateway: Bad Gateway")
+    check("timeout says no response and the limit",
+          describe_exception(requests.ReadTimeout("x"), 5) == "no response within 5 s (timeout)")
+    dns = requests.ConnectionError("HTTPSConnectionPool(host='x', port=443): Max retries exceeded with url: /?api_key=SECRET1 "
+                                   "(Caused by NameResolutionError(\"Failed to resolve 'x' ([Errno -2] Name or service not known)\"))")
+    check("DNS failure is named", describe_exception(dns) == "could not connect: DNS lookup failed", describe_exception(dns))
+    leaked = [x for x in (redact("GET /2.0/?method=a&api_key=SECRET1&sk=SECRET2"),
+                          redact("/library/parts/1/file.flac?X-Plex-Token=SECRET3"),
+                          describe_exception(ValueError("bad token=SECRET4")))
+              if "SECRET" in x]
+    check("keys and tokens are redacted", not leaked, str(leaked))
+
+
 if __name__ == "__main__":
     for t in (test_sign, test_corrections, test_spool, test_publish, test_finalize,
-              test_config_help):
+              test_config_help, test_shazam_backoff, test_http_describe):
         print(f"\n== {t.__name__} ==")
         t()
     print("\n" + ("ALL PASSED" if not FAILS else f"FAILURES: {FAILS}"))

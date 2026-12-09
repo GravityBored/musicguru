@@ -9,6 +9,7 @@ import logging
 import requests
 
 from . import config
+from .utils.http import describe_exception, describe_response, redact
 
 log = logging.getLogger("audio_recognition.notify")
 
@@ -19,17 +20,19 @@ def send(title: str, message: str) -> None:
         return
     try:
         if "ntfy" in config.NOTIFY_URL:
-            requests.post(
+            r = requests.post(
                 config.NOTIFY_URL,
                 data=message.encode("utf-8"),
                 headers={"Title": title},
                 timeout=config.NOTIFY_TIMEOUT,
             )
         else:
-            requests.post(
+            r = requests.post(
                 config.NOTIFY_URL,
                 json={"title": title, "message": message},
                 timeout=config.NOTIFY_TIMEOUT,
             )
+        if r.status_code >= 400:
+            log.warning("Notification failed: %s", describe_response(r))
     except requests.RequestException as e:
-        log.warning("notify failed: %s", e)
+        log.warning("Notification failed: %s", describe_exception(e, config.NOTIFY_TIMEOUT))
