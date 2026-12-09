@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 for name, attrs in {
     "pydub": {"AudioSegment": object},
     "pydub.effects": {"normalize": lambda *a, **k: None},
-    "shazamio": {"Shazam": object},
+    "shazamio": {"Shazam": object, "RateLimited": type("RateLimited", (Exception,), {})},
 }.items():
     if name not in sys.modules:
         m = types.ModuleType(name)

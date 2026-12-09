@@ -137,7 +137,7 @@ async def loop_pipeline() -> None:
     buffers = (config.AUDIO_FILE, config.AUDIO_FILE + ".b")
     idx = 0
     miss_run = 0   # consecutive unidentified segments; short runs don't count
-    carry = None   # previous quiet miss (AudioSegment), joined with the next one
+    prev = None    # previous segment (AudioSegment): Shazam gets prev + current
     next_capture = asyncio.create_task(record_and_normalize(buffers[idx]))
 
     while not _stop.is_set():
@@ -155,7 +155,7 @@ async def loop_pipeline() -> None:
         next_capture = asyncio.create_task(record_and_normalize(buffers[idx]))
 
         if not path:
-            carry = None
+            prev = None  # a gap breaks the window; don't join across it
             if state.note_silence() >= config.SILENCE_RESET_SEGMENTS:
                 # The room has gone quiet. Close out the current play, clear Now
                 # Playing, and forget the track so the same song replaying later
@@ -171,6 +171,22 @@ async def loop_pipeline() -> None:
             continue
 
         state.note_signal()
+
+        # Shazam's signature is built for a 12 s window -- what the phone app
+        # sends, and shazamio >= 0.9's default. A lone 6 s clip misses many
+        # catalogue tracks the app finds instantly. Keep capturing 6 s so a song
+        # change is still caught quickly, but hand Shazam this segment joined to
+        # the previous one: a sliding 12 s window, refreshed every 6 s. The local
+        # fingerprint still uses the 6 s segment (that's what the cache stores).
+        shazam_path = path
+        try:
+            cur = await asyncio.to_thread(capture.load, path)
+            if prev is not None:
+                shazam_path = await capture.join_segments([prev, cur], config.AUDIO_FILE + ".join")
+            prev = cur
+        except Exception as e:
+            log.debug("Window join failed; sending the single segment: %s", e)
+            prev = None
 
         # Local recognition first: fingerprint the segment and try to identify
         # it from tracks heard before, so a repeat is resolved from the DB with
@@ -199,7 +215,7 @@ async def loop_pipeline() -> None:
                     # segment is a miss -- those are the quiet/ambient stretches
                     # where the local guess was most often wrong.
                     if score < config.FP_SURE_THRESHOLD:
-                        shz = await recognize(path)
+                        shz = await recognize(shazam_path)
                         asked_shazam = True
                         if shz and shz.match_key != track.match_key:
                             log.info("Local match %.2f overruled by Shazam: %s -> %s",
@@ -209,25 +225,9 @@ async def loop_pipeline() -> None:
                                       score, track.ident)
                         track = shz
         if track is None and not asked_shazam:
-            track = await recognize(path)
-
-        # A quiet source misses far more often. Rather than give up on it, join
-        # this miss with the previous quiet miss (the segments are back to back)
-        # and give Shazam one 12 s clip instead of two 6 s ones.
-        if not track and level is not None and level < config.QUIET_JOIN_DBFS:
-            try:
-                cur = await asyncio.to_thread(capture.load, path)
-                if carry is not None:
-                    jpath = await capture.join_segments([carry, cur], config.AUDIO_FILE + ".join")
-                    log.debug("Quiet segment (%.1f dBFS); retrying joined %.0f s clip",
-                              level, (len(carry) + len(cur)) / 1000)
-                    track = await recognize(jpath)
-                carry = None if track else cur
-            except Exception as e:
-                log.debug("Quiet join failed: %s", e)
-                carry = None
-        else:
-            carry = None
+            # The old quiet-only 12 s retry is gone: every request is now the
+            # 12 s window, so a second call per miss would only double traffic.
+            track = await recognize(shazam_path)
 
         if not track:
             # A track "counts as unmatched" only when audio stays unidentifiable

@@ -4,7 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from shazamio import Shazam
+from shazamio import RateLimited, Shazam
 
 from .. import config
 
@@ -107,6 +107,11 @@ async def recognize(audio_path: str) -> Track | None:
         res = await asyncio.wait_for(_get_client().recognize(audio_path), timeout=config.SHAZAM_TIMEOUT)
     except asyncio.TimeoutError:
         log.warning("Shazam timed out after %.1fs", config.SHAZAM_TIMEOUT)
+        return None
+    except RateLimited as e:
+        # shazamio >= 0.9 raises this on HTTP 429 instead of retrying until our
+        # timeout fires, so a throttle no longer masquerades as a slow response.
+        log.warning("Shazam rate limited (HTTP 429): %s", e)
         return None
     except Exception as e:
         log.warning("Shazam error: %s", e)
