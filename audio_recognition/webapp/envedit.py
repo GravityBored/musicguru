@@ -126,11 +126,10 @@ SECTION_HELP = {
         "below the settings runs it straight away."
     ),
     "Last.fm": (
-        "Optional. With just an API key, MusicGuru fills in the album, genre and "
-        "length that Shazam often leaves out; the length is what drives the "
-        "progress bar. Add the secret and session key too to scrobble plays to "
-        "your Last.fm profile. Last.fm now requires a Pro subscription for many "
-        "lookups; without one, switch it off here."
+        "Optional, and off unless you tick Use Last.fm. Last.fm now requires a "
+        "Pro subscription for most lookups. With one, an API key fills in the "
+        "album, genre and length that Shazam often leaves out; add the secret "
+        "and session key too to scrobble plays to your Last.fm profile."
     ),
     "Recognition": (
         "MusicGuru remembers songs Shazam has identified, so when one plays again "
@@ -284,10 +283,10 @@ FIELD_HELP = {
 
     # Last.fm
     "AR_LASTFM_ENABLED": (
-        "Turn off to stop every Last.fm call (album/genre lookups, album trivia, "
-        "release search and scrobbling) while keeping your keys saved. Last.fm "
-        "answers most lookups with \"Pro Required\" unless the key's owner has a "
-        "Pro subscription. Track length still comes from MusicBrainz."
+        "Off by default. Turn on to use Last.fm for album/genre lookups, album "
+        "trivia, release search and scrobbling. Last.fm answers most lookups "
+        "with \"Pro Required\" unless the key's owner has a Pro subscription, so "
+        "leave it off without one. Track length still comes from MusicBrainz."
     ),
     "AR_LASTFM_API_KEY": (
         "Create one free at last.fm/api/account/create. Enough on its own for "

@@ -9,8 +9,8 @@
 # audio_recognition/config.py for the full list of existing AR_* variables.
 
 # --- Last.fm scrobbling --------------------------------------------------
-# Master switch for every Last.fm call; set 0 without a Last.fm Pro subscription.
-AR_LASTFM_ENABLED=1
+# Master switch for every Last.fm call (off by default). Set 1 only with a Last.fm Pro subscription.
+AR_LASTFM_ENABLED=0
 # Needs AR_LASTFM_API_KEY (already used for enrichment) PLUS the two below.
 # Get a session key once with:
 #   AR_LASTFM_API_KEY=... AR_LASTFM_SECRET=... python -m audio_recognition.scrobble

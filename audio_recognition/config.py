@@ -329,7 +329,8 @@ LASTFM_TIMEOUT = _env_float("AR_LASTFM_TIMEOUT", 5.0)
 # error 33 "Pro Required" unless the key's owner pays for Pro, so this turns off
 # every Last.fm call -- enrichment, album trivia, release search, scrobbling --
 # without having to delete the keys. MusicBrainz still fills track length.
-LASTFM_ENABLED = _env_bool("AR_LASTFM_ENABLED", True)
+# Off by default: few keys have Pro, and without it the calls only fail.
+LASTFM_ENABLED = _env_bool("AR_LASTFM_ENABLED", False)
 
 
 def lastfm_active() -> bool:
