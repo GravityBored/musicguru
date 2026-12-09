@@ -44,7 +44,7 @@ def _service_message(body: str) -> str:
     except ValueError:
         data = None
     if isinstance(data, dict):
-        code, msg = data.get("error"), data.get("message")
+        code, msg = data.get("error"), data.get("message") or data.get("error_description")
         if msg and code not in (None, ""):
             return f"error {code}: {msg}"
         if isinstance(code, str):

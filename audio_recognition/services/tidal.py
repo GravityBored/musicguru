@@ -20,11 +20,21 @@ import re
 import unicodedata
 
 from .. import config
+from ..utils.http import describe_exception, describe_response
 
 log = logging.getLogger("audio_recognition.tidal")
 
 _session = None
 _pending = None   # in-progress web device login: {"session","future","link"}
+_last_problem = None   # last login problem logged, so a repeat isn't re-logged
+
+
+def _login_problem(msg: str) -> None:
+    """Log a Tidal login problem once, not on every connectivity check."""
+    global _last_problem
+    if msg != _last_problem:
+        log.warning("Tidal: %s. Reconnect Tidal on the Config page.", msg)
+        _last_problem = msg
 
 
 def configured() -> bool:
@@ -42,27 +52,83 @@ from ..textmatch import (norm as _norm, query_title as _clean,
                          query_name as _cleanname, titles_match, names_match)
 
 
-def _save(session) -> None:
+def _write_tokens(data: dict) -> None:
+    """Write the token file atomically, so a crash mid-write can't leave a
+    half-written file that loses the login."""
     d = os.path.dirname(config.TIDAL_TOKEN_CACHE)
     if d:
         os.makedirs(d, exist_ok=True)
+    tmp = config.TIDAL_TOKEN_CACHE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, config.TIDAL_TOKEN_CACHE)
+
+
+def _save(session) -> None:
     exp = session.expiry_time
-    data = {
+    _write_tokens({
         "token_type": session.token_type,
         "access_token": session.access_token,
         "refresh_token": session.refresh_token,
         "expiry_time": exp.isoformat() if isinstance(exp, datetime.datetime) else None,
         "is_pkce": bool(getattr(session, "is_pkce", False)),
-    }
-    with open(config.TIDAL_TOKEN_CACHE, "w") as f:
-        json.dump(data, f)
+    })
+
+
+def _watch_tokens(s) -> None:
+    """Save every login Tidal hands out, the moment it hands it out.
+
+    Tidal's access token lasts about 4 hours. tidalapi renews it by itself in
+    memory (on any 401) with the refresh token, but (0.7.6) keeps only the new
+    access token: a new refresh token in the same answer is dropped. And the
+    token file used to be written only at startup. So after the first renewal
+    the file held an expired access token plus a refresh token Tidal may already
+    have retired, and the next restart -- every code update -- found Tidal
+    disconnected. This hook sees each answer from Tidal's token endpoint, keeps
+    any new refresh token, and writes the file straight away.
+    """
+    def hook(r, *args, **kwargs):
+        if "oauth2/token" not in (r.url or ""):
+            return
+        s._last_token_response = r
+        if not r.ok:
+            return
+        try:
+            j = r.json()
+        except ValueError:
+            return
+        if "access_token" not in j:
+            return
+        first = not s.refresh_token
+        new_rt = j.get("refresh_token")
+        rotated = bool(new_rt) and not first and new_rt != s.refresh_token
+        if new_rt:
+            s.refresh_token = new_rt
+        exp = datetime.datetime.utcnow() + datetime.timedelta(seconds=int(j.get("expires_in") or 0))
+        try:
+            _write_tokens({
+                "token_type": j.get("token_type") or s.token_type,
+                "access_token": j["access_token"],
+                "refresh_token": s.refresh_token,
+                "expiry_time": exp.isoformat(),
+                "is_pkce": bool(getattr(s, "is_pkce", False)),
+            })
+        except OSError as e:
+            log.warning("Tidal: could not save the renewed login to %s: %s",
+                        config.TIDAL_TOKEN_CACHE, e)
+            return
+        if not first:
+            log.info("Tidal: login renewed and saved%s",
+                     " (Tidal issued a new refresh token)" if rotated else "")
+
+    s.request_session.hooks["response"].append(hook)
 
 
 def _load_session():
     """Return a logged-in tidalapi Session from the cached token, refreshing the
     access token with the stored refresh token when it has expired. Only returns
     None if there's no usable token at all."""
-    global _session
+    global _session, _last_problem
     if _session is not None:
         return _session
     if not configured() or not os.path.exists(config.TIDAL_TOKEN_CACHE):
@@ -74,6 +140,7 @@ def _load_session():
         exp = data.get("expiry_time")
         exp = datetime.datetime.fromisoformat(exp) if exp else None
         s = tidalapi.Session()
+        _watch_tokens(s)
         s.load_oauth_session(
             data["token_type"], data["access_token"], data.get("refresh_token"),
             exp, data.get("is_pkce", False),
@@ -82,14 +149,26 @@ def _load_session():
             # Access token expired -> refresh with the long-lived refresh token
             # so the user never has to re-authorize by hand.
             rt = data.get("refresh_token")
-            if not (rt and s.token_refresh(rt) and s.check_login()):
-                log.warning("Tidal token refresh failed; re-authorization needed.")
+            if not rt:
+                _login_problem("the saved login has expired and has no refresh token")
                 return None
+            if not (s.token_refresh(rt) and s.check_login()):
+                _login_problem("the saved login could not be renewed")
+                return None
+        if _last_problem:
+            log.info("Tidal: connected again")
+            _last_problem = None
         _session = s
         _save(s)   # persist the (possibly refreshed) access token + expiry
         return s
     except Exception as e:
-        log.warning("Tidal session load failed: %s", e)
+        # tidalapi turns any refusal from Tidal's login server into a bare
+        # "Authentication failed"; the hook kept Tidal's actual answer.
+        r = getattr(locals().get("s"), "_last_token_response", None)
+        if r is not None and not r.ok:
+            _login_problem(f"Tidal refused to renew the saved login ({describe_response(r)})")
+        else:
+            _login_problem(f"could not load the saved login ({describe_exception(e)})")
     return None
 
 
@@ -108,6 +187,7 @@ def begin_login() -> dict | None:
     try:
         import tidalapi
         s = tidalapi.Session()
+        _watch_tokens(s)
         link, future = s.login_oauth()
         # Device codes are short-lived (~5 min). Track the deadline so a stale
         # code is never shown -- that's what produced "the device code you
@@ -169,6 +249,7 @@ def authorize() -> bool:
     try:
         import tidalapi
         s = tidalapi.Session()
+        _watch_tokens(s)
         s.login_oauth_simple()   # blocks, prints the link.tidal.com URL
         if s.check_login():
             _save(s)

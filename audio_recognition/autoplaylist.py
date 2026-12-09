@@ -317,21 +317,43 @@ def _service_ready_cached(svc: str) -> bool:
     return ok
 
 
+_LABEL = {"spotify": "Spotify", "tidal": "Tidal", "plex": "Plex"}
+_reported_off: set = set()   # services already reported as switched off
+
+
 def _report_idle(reasons: dict) -> None:
-    """If there's queued work but nothing drained, say so -- at most once a
-    minute. Silence used to be the only symptom of a stuck drain."""
+    """If tracks are waiting but nothing was added, say which service is holding
+    them and why -- at most once a minute. A service that is switched off is
+    mentioned once (its tracks wait for it to be switched on), not every minute.
+    """
     now = time.time()
     if now - _last_idle_report["t"] < 60:
         return
     try:
-        depth = db.autoplaylist_queue_depth()
+        by_svc = db.autoplaylist_queue_by_service()
     except Exception:
         return
-    if not depth:
+    if not by_svc:
         return
     _last_idle_report["t"] = now
-    log.warning("Auto-playlist: %d queued but nothing drained -- %s", depth,
-                "; ".join(f"{k}: {v}" for k, v in sorted(reasons.items())) or "no enabled service")
+    enabled = set(_enabled_services())
+    problems = []
+    for svc, info in sorted(by_svc.items()):
+        n, label = info["queued"], _LABEL.get(svc, svc)
+        if svc not in enabled:
+            if svc not in _reported_off:
+                _reported_off.add(svc)
+                log.info("Auto-playlist: %d track(s) waiting for %s; they'll be added once "
+                         "'Add to %s' is on (Config page)", n, label, label)
+            continue
+        _reported_off.discard(svc)
+        if info["min_attempts"] >= config.AUTO_PLAYLIST_MAX_ATTEMPTS:
+            problems.append(f"{n} track(s) for {label} gave up after "
+                            f"{config.AUTO_PLAYLIST_MAX_ATTEMPTS} tries")
+        elif svc in reasons:
+            problems.append(f"{n} track(s) waiting for {label}: {reasons[svc]}")
+    if problems:
+        log.warning("Auto-playlist: nothing added -- %s", "; ".join(problems))
 
 
 def flush(limit: int = 25) -> int:
@@ -348,7 +370,7 @@ def flush(limit: int = 25) -> int:
     reasons: dict = {}
     for svc in _enabled_services():
         if not _service_ready_cached(svc):
-            reasons[svc] = "not connected/configured"
+            reasons[svc] = f"{_LABEL.get(svc, svc)} is not connected (connect it on the Config page)"
             continue
         if _in_backoff(svc):
             why = _last_error.get(svc)
@@ -371,7 +393,7 @@ def flush(limit: int = 25) -> int:
             if errored:
                 _note_error(svc)
             elif not (a or p or s):
-                reasons[svc] = "no queued rows for this service"
+                reasons[svc] = "none is ready to try yet"
         finally:
             _svc_started.pop(svc, None)
             lk.release()

@@ -283,9 +283,82 @@ def test_http_describe():
     check("keys and tokens are redacted", not leaked, str(leaked))
 
 
+# Tidal: every login Tidal hands out is saved at once, keeping a new refresh token
+def test_tidal_tokens():
+    import json as _json
+    import logging as _logging
+    from audio_recognition.services import tidal
+
+    class Resp:
+        def __init__(self, url, ok, body):
+            self.url, self.ok, self._b = url, ok, body
+        def json(self):
+            return self._b
+
+    class Sess:
+        def __init__(self):
+            self.request_session = types.SimpleNamespace(hooks={"response": []})
+            self.refresh_token, self.token_type, self.is_pkce = "OLD", "Bearer", False
+
+    path = os.path.join(tempfile.mkdtemp(), "tidal-session.json")
+    real = config.TIDAL_TOKEN_CACHE
+    config.TIDAL_TOKEN_CACHE = path
+    try:
+        sess = Sess()
+        tidal._watch_tokens(sess)
+        hook = sess.request_session.hooks["response"][0]
+        hook(Resp("https://api.tidal.com/v1/sessions", True, {}))
+        check("non-token responses are ignored", not os.path.exists(path))
+        hook(Resp("https://auth.tidal.com/v1/oauth2/token", True,
+                  {"access_token": "A2", "refresh_token": "NEW", "expires_in": 14400, "token_type": "Bearer"}))
+        saved = _json.load(open(path))
+        check("renewal is written to disk at once", saved["access_token"] == "A2", str(saved))
+        check("a new refresh token is kept", saved["refresh_token"] == "NEW" and sess.refresh_token == "NEW")
+        hook(Resp("https://auth.tidal.com/v1/oauth2/token", True,
+                  {"access_token": "A3", "expires_in": 14400, "token_type": "Bearer"}))
+        saved = _json.load(open(path))
+        check("without a new refresh token the current one is kept",
+              saved["access_token"] == "A3" and saved["refresh_token"] == "NEW", str(saved))
+        hook(Resp("https://auth.tidal.com/v1/oauth2/token", False, {"error": "invalid_grant"}))
+        check("a refused renewal doesn't overwrite the file",
+              _json.load(open(path))["access_token"] == "A3")
+    finally:
+        config.TIDAL_TOKEN_CACHE = real
+
+
+# Auto-playlist: the idle message names the service and the reason
+def test_autoplaylist_idle_message():
+    import logging as _logging
+    from audio_recognition import autoplaylist as ap
+    from audio_recognition.storage import db as _db
+    records = []
+    h = _logging.Handler(); h.emit = lambda r: records.append(r.getMessage())
+    lg = _logging.getLogger("audio_recognition.autoplaylist"); lg.addHandler(h)
+    old_level = lg.level; lg.setLevel(_logging.DEBUG)
+    real_by, real_en = _db.autoplaylist_queue_by_service, ap._enabled_services
+    try:
+        _db.autoplaylist_queue_by_service = lambda: {"tidal": {"queued": 9, "min_attempts": 0, "max_attempts": 0}}
+        ap._enabled_services = lambda: ["plex"]
+        ap._last_idle_report["t"] = 0; ap._reported_off.clear()
+        ap._report_idle({})
+        check("switched-off service is named once", any("9 track(s) waiting for Tidal" in m and "'Add to Tidal' is on" in m for m in records), str(records))
+        n = len(records); ap._last_idle_report["t"] = 0; ap._report_idle({})
+        check("and not repeated", len(records) == n, str(records[n:]))
+        ap._enabled_services = lambda: ["tidal"]
+        ap._last_idle_report["t"] = 0
+        ap._report_idle({"tidal": "Tidal is not connected (connect it on the Config page)"})
+        check("enabled but disconnected says so",
+              records[-1] == "Auto-playlist: nothing added -- 9 track(s) waiting for Tidal: Tidal is not connected (connect it on the Config page)",
+              records[-1])
+    finally:
+        _db.autoplaylist_queue_by_service, ap._enabled_services = real_by, real_en
+        lg.removeHandler(h); lg.setLevel(old_level)
+
+
 if __name__ == "__main__":
     for t in (test_sign, test_corrections, test_spool, test_publish, test_finalize,
-              test_config_help, test_shazam_backoff, test_http_describe):
+              test_config_help, test_shazam_backoff, test_http_describe,
+              test_tidal_tokens, test_autoplaylist_idle_message):
         print(f"\n== {t.__name__} ==")
         t()
     print("\n" + ("ALL PASSED" if not FAILS else f"FAILURES: {FAILS}"))
