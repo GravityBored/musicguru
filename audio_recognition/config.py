@@ -325,6 +325,16 @@ PLAYLIST_EMBED_TOKEN = _env_bool("AR_PLAYLIST_EMBED_TOKEN", False)
 # --- last.fm -------------------------------------------------------------
 LASTFM_API_KEY = os.getenv("AR_LASTFM_API_KEY")
 LASTFM_TIMEOUT = _env_float("AR_LASTFM_TIMEOUT", 5.0)
+# Master switch. Last.fm now answers many lookups (track/album getInfo) with
+# error 33 "Pro Required" unless the key's owner pays for Pro, so this turns off
+# every Last.fm call -- enrichment, album trivia, release search, scrobbling --
+# without having to delete the keys. MusicBrainz still fills track length.
+LASTFM_ENABLED = _env_bool("AR_LASTFM_ENABLED", True)
+
+
+def lastfm_active() -> bool:
+    """Last.fm is switched on and has an API key."""
+    return bool(LASTFM_ENABLED and LASTFM_API_KEY)
 # LASTFM_SHARED_SECRET removed: it is only needed for signed/authenticated
 # calls (scrobbling), which this app does not make.
 

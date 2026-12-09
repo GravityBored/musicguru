@@ -313,7 +313,7 @@ def cover_now():
 def album_trivia():
     album = (request.args.get("album") or "").strip()
     artist = (request.args.get("artist") or "").strip()
-    if not album or not artist or not config.LASTFM_API_KEY:
+    if not album or not artist or not config.lastfm_active():
         return jsonify({"trivia": ""})
 
     try:
@@ -532,7 +532,7 @@ def config_page():
                     "connected": spotify.connected() if spotify.configured() else False},
         "tidal": {"configured": tidal.configured(),
                   "connected": tidal.connected() if tidal.configured() else False},
-        "lastfm": {"configured": bool(config.LASTFM_API_KEY)},
+        "lastfm": {"configured": bool(config.LASTFM_API_KEY), "enabled": bool(config.LASTFM_ENABLED)},
         "capture": {"device": config.ALSA_DEVICE,
                     "channels": int(config.CAPTURE_CHANNELS),
                     "rate": int(config.SAMPLE_RATE)},

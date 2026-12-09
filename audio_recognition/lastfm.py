@@ -16,7 +16,7 @@ _URL = "https://ws.audioscrobbler.com/2.0/"
 
 
 def configured() -> bool:
-    return bool(config.LASTFM_API_KEY)
+    return config.lastfm_active()
 
 
 def _largest_image(images) -> str:

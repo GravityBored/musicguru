@@ -72,9 +72,12 @@ def _pick_genre(tags) -> str | None:
 
 # --- Last.fm -------------------------------------------------------------
 
+_pro_blocked = False  # set after Last.fm answers error 33 (Pro Required)
+
 def _lastfm(session: requests.Session, method: str, **params) -> dict | None:
     """One Last.fm call. Returns parsed JSON, or None on any error/not-found."""
-    if not config.LASTFM_API_KEY:
+    global _pro_blocked
+    if not config.lastfm_active() or _pro_blocked:
         return None
     params.update({"method": method, "api_key": config.LASTFM_API_KEY, "format": "json"})
     try:
@@ -94,6 +97,14 @@ def _lastfm(session: requests.Session, method: str, **params) -> dict | None:
         return None
     if "error" in data:
         # 6 = "track not found", which is routine and not worth shouting about.
+        if data.get("error") == 33:
+            # "Pro Required": every lookup on this key will fail the same way, so
+            # say so once and stop asking until the next restart.
+            _pro_blocked = True
+            log.warning("Last.fm %s needs a Pro subscription on this API key; skipping "
+                        "Last.fm lookups until restart. Turn off 'Use Last.fm' on the "
+                        "Config page to silence this.", method)
+            return None
         if data.get("error") != 6:
             log.debug("Last.fm error %s: %s", data.get("error"), data.get("message"))
         return None

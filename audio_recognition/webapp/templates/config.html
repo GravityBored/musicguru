@@ -141,7 +141,7 @@
 
   <div class="row">
     <span class="name">Last.fm</span>
-    {% if status.lastfm.configured %}<span class="badge ok">configured</span>{% else %}<span class="badge off">not set</span>{% endif %}
+    {% if not status.lastfm.enabled %}<span class="badge off">turned off</span>{% elif status.lastfm.configured %}<span class="badge ok">configured</span>{% else %}<span class="badge off">not set</span>{% endif %}
     <span class="grow"></span>
   </div>
 

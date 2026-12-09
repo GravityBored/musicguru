@@ -28,7 +28,7 @@ _URL = "https://ws.audioscrobbler.com/2.0/"
 def enabled() -> bool:
     return bool(
         config.SCROBBLE_ENABLED
-        and config.LASTFM_API_KEY
+        and config.lastfm_active()
         and config.LASTFM_SECRET
         and config.LASTFM_SESSION_KEY
     )
