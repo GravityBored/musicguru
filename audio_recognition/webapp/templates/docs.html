@@ -222,7 +222,9 @@
   <p>No Plex? Point <code>AR_LOCAL_LIBRARY_PATH</code> at a folder of music files. It's indexed
   (tags via mutagen, filename fallback) into the same title→artist index, so the want-list
   and the "in library" badge work, and <b>Download playlist</b> emits an M3U of the real file
-  paths — portable and playable in any player. Plex takes precedence when both are set.
+  paths — portable and playable in any player. Plex takes precedence when both are set:
+  while Plex is set up the folder isn't scanned at all, and if the Plex settings are removed
+  the folder is scanned and used straight away.
   The scan runs in the background, and the tags it reads are cached in
   <code>AR_LOCAL_LIBRARY_CACHE</code> (default <code>~/.cache/audio_recognition/local_library.json</code>),
   so after a restart the index is ready at once and only new or changed files are read again.

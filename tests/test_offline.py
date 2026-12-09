@@ -355,10 +355,40 @@ def test_autoplaylist_idle_message():
         lg.removeHandler(h); lg.setLevel(old_level)
 
 
+# Local music folder: not scanned while Plex is set up; scanned once it isn't
+def test_local_library_skips_with_plex():
+    from audio_recognition.services import local_library as L
+    from audio_recognition.plex import client as pc
+    started = []
+
+    class FakeThread:
+        def __init__(self, target=None, name=None, daemon=None):
+            pass
+        def start(self):
+            started.append(1)
+        def is_alive(self):
+            return False
+
+    real = (L.configured, pc.configured, L.threading.Thread, L._scan_thread)
+    try:
+        L.configured = lambda: True
+        L.threading.Thread = FakeThread
+        L._scan_thread = None
+        pc.configured = lambda: True
+        L.start_background_scan()
+        check("no scan while Plex is set up", not started)
+        pc.configured = lambda: False
+        L.start_background_scan()
+        check("scan starts once Plex isn't set up", started == [1], str(started))
+    finally:
+        L.configured, pc.configured, L.threading.Thread, L._scan_thread = real
+
+
 if __name__ == "__main__":
     for t in (test_sign, test_corrections, test_spool, test_publish, test_finalize,
               test_config_help, test_shazam_backoff, test_http_describe,
-              test_tidal_tokens, test_autoplaylist_idle_message):
+              test_tidal_tokens, test_autoplaylist_idle_message,
+              test_local_library_skips_with_plex):
         print(f"\n== {t.__name__} ==")
         t()
     print("\n" + ("ALL PASSED" if not FAILS else f"FAILURES: {FAILS}"))

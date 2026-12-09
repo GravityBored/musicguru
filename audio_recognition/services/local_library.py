@@ -235,10 +235,29 @@ def _load_then_refresh() -> None:
             return
 
 
+def _plex_in_use() -> bool:
+    """Plex is set up, so it answers every library lookup and this folder's
+    index would never be read (see library.backend())."""
+    from ..plex import client as plex   # here, not at import: avoids an import cycle
+    try:
+        return plex.configured()
+    except Exception:
+        return False
+
+
 def start_background_scan() -> None:
-    """Load the cached index and refresh it in a daemon thread (once at a time)."""
+    """Load the cached index and refresh it in a daemon thread (once at a time).
+
+    Skipped while Plex is set up: Plex then answers every library lookup, so the
+    scan (a minute or more of walking a network mount after every restart) would
+    be wasted. If Plex is removed on the Config page, the reload calls reset(),
+    which comes back here and starts the scan without a restart."""
     global _scan_thread
     if not configured():
+        return
+    if _plex_in_use():
+        log.info("Local library: not scanning %s because Plex is set up and is used "
+                 "for library lookups instead", config.LOCAL_LIBRARY_PATH)
         return
     with _lock:
         if _scan_thread is not None and _scan_thread.is_alive():

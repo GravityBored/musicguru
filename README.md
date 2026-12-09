@@ -274,6 +274,8 @@ variables are below.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AR_PLEX_BASE_URL` / `AR_PLEX_TOKEN` | *(unset)* | Plex server + token |
+| `AR_LOCAL_LIBRARY_PATH` | *(unset)* | Music folder to use as your library when you don't have Plex; not scanned while Plex is set up (see [Local music folder](#local-music-folder-no-plex)) |
+| `AR_LOCAL_LIBRARY_CACHE` | `~/.cache/audio_recognition/local_library.json` | Where tags read from the music folder are cached; keep it on local disk |
 | `AR_SCROBBLE` | `0` | Enable Last.fm scrobbling |
 | `AR_LASTFM_SECRET` / `AR_LASTFM_SESSION_KEY` | *(unset)* | Scrobble credentials |
 | `AR_NOWPLAYING_WEBHOOK` | *(unset)* | JSON now-playing webhook (e.g. Home Assistant) |
@@ -427,10 +429,29 @@ Each is inert until its variables are set.
   against your library, streams in-library tracks through a token-free
   `/stream/<id>` proxy, exports M3U playlists, and creates/append Plex audio
   playlists.
+- **Local music folder** — the library to use if you don't have Plex; see
+  [below](#local-music-folder-no-plex).
 - **Last.fm scrobbling** — set `AR_LASTFM_ENABLED=1` and `AR_SCROBBLE=1` plus
   `AR_LASTFM_API_KEY`, `AR_LASTFM_SECRET`, and a one-time session key obtained
   with `python -m audio_recognition.scrobble`. A play scrobbles once it has run
   past `AR_SCROBBLE_MIN_SECONDS` and Last.fm's half-track / 4-minute rule.
+
+### Local music folder (no Plex)
+
+Without Plex, set `AR_LOCAL_LIBRARY_PATH` to a folder of music files and it
+becomes your library: songs you own get the "in library" badge, the rest go on
+the want-list, and playlists export as M3U files of the real file paths. Tags are
+read in the background (filename as a fallback) and cached in
+`AR_LOCAL_LIBRARY_CACHE`, so after a restart only new or changed files are read.
+Keep the cache on local disk if the music is on a network mount.
+
+**Plex and a music folder are not combined: Plex always wins.** When Plex is set
+up it answers every library lookup, so the folder is **not scanned at all** — a
+scan can take a minute or more on a network mount after every restart, for an
+index nothing would read. The log says so at startup ("Local library: not
+scanning … because Plex is set up"). You can leave the folder set as a fallback:
+if you remove the Plex settings on the Config page, the folder is scanned and
+used straight away, with no restart.
 
 ### Last.fm: off by default
 

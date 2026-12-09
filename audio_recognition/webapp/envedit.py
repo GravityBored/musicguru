@@ -105,8 +105,9 @@ SECTION_HELP = {
         "reads the files' tags in the background to work out which recognized "
         "songs you already own: they get an “in library” badge, the "
         "rest go on the want-list, and playlists export as M3U files that point "
-        "at your files. It doesn't change how songs are recognized. If you use "
-        "Plex, leave this blank: Plex is used for the same things."
+        "at your files. It doesn't change how songs are recognized. If Plex is "
+        "set up, Plex is used instead and this folder isn't scanned at all; you "
+        "can leave it set as a fallback for when Plex isn't."
     ),
     "Spotify": (
         "Optional. Lets MusicGuru create and add to playlists in your Spotify "
