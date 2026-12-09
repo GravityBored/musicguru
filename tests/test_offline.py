@@ -17,6 +17,8 @@ for name, attrs in {
     "pydub.effects": {"normalize": lambda *a, **k: None},
     "shazamio": {"Shazam": object, "RateLimited": type("RateLimited", (Exception,), {})},
     "shazamio.client": {"HTTPClient": object},
+    "shazamio.converter": {"Converter": object},
+    "shazamio.misc": {"ShazamUrl": object},
     "aiohttp_retry": {"ExponentialRetry": object},
 }.items():
     if name not in sys.modules:
@@ -193,19 +195,26 @@ def test_config_help():
     check("section help only names real sections", not stray, str(stray))
 
 
-# Shazam rate limit: pause instead of retrying, double the pause, reset on success
+# Shazam: rotate device routes; a 429 pauses only that route and the same
+# signature goes to the next one; nothing is sent while every route is paused
 def test_shazam_backoff():
     from audio_recognition.recognize import shazam_client as sc
     RateLimited = sys.modules["shazamio"].RateLimited
-    calls = []
+    sent = []
+
+    class FakeCore:
+        async def recognize_path(self, value):
+            return "sig"
 
     class FakeClient:
-        def __init__(self, outcomes):
-            self.outcomes = outcomes
+        core_recognizer = FakeCore()
 
-        async def recognize(self, path):
-            calls.append(path)
-            o = self.outcomes.pop(0)
+        def __init__(self, outcomes):
+            self.outcomes = outcomes  # route -> list of outcomes, popped in order
+
+        async def send_on_route(self, sig, route):
+            sent.append(route)
+            o = self.outcomes[route].pop(0)
             if isinstance(o, Exception):
                 raise o
             return o
@@ -213,25 +222,35 @@ def test_shazam_backoff():
     now = [1000.0]
     real_mono = sc.time.monotonic
     sc.time.monotonic = lambda: now[0]
-    sc._backoff, sc._paused_until = 0.0, 0.0
+    reset = lambda: (sc._route_backoff.update({r: 0.0 for r in sc._ROUTES}),
+                     sc._route_paused_until.update({r: 0.0 for r in sc._ROUTES}))
+    reset(); sc._next_route = 0
+    ok = {"track": None}
     try:
-        sc._client = FakeClient([RateLimited("429"), RateLimited("429"), {"track": None}])
+        sc._client = FakeClient({"iphone": [RateLimited("429"), ok],
+                                 "android": [ok, ok, ok, ok],
+                                 "web": [ok, ok, ok, ok]})
         run = lambda: asyncio.run(sc.recognize("x.wav"))
-        check("429 returns None", run() is None)
-        check("first pause is the minimum", sc._backoff == sc._BACKOFF_MIN, str(sc._backoff))
-        n = len(calls)
-        now[0] += sc._BACKOFF_MIN - 1
-        check("no request while paused", run() is None and len(calls) == n)
-        now[0] += 2
         run()
-        check("second 429 doubles the pause", sc._backoff == 2 * sc._BACKOFF_MIN, str(sc._backoff))
-        now[0] += 2 * sc._BACKOFF_MIN + 1
-        run()
-        check("an accepted request resets the pause", sc._backoff == 0.0, str(sc._backoff))
-        check("three requests sent in all", len(calls) == 3, str(len(calls)))
+        check("429 on iphone falls through to android", sent == ["iphone", "android"], str(sent))
+        check("only iphone is paused", sc._route_backoff == {"iphone": sc._BACKOFF_MIN, "android": 0.0, "web": 0.0},
+              str(sc._route_backoff))
+        del sent[:]
+        run(); run(); run()
+        check("routes rotate and skip the paused one", sent == ["android", "web", "android"], str(sent))
+        now[0] += sc._BACKOFF_MIN + 1
+        del sent[:]
+        run(); run(); run()
+        check("iphone is used again after its pause", "iphone" in sent, str(sent))
+        check("an accepted request resets the route", sc._route_backoff["iphone"] == 0.0)
+        reset()
+        sc._route_paused_until.update({r: now[0] + 100 for r in sc._ROUTES})
+        del sent[:]
+        check("nothing is sent while every route is paused", run() is None and not sent, str(sent))
     finally:
         sc.time.monotonic = real_mono
-        sc._client, sc._backoff, sc._paused_until = None, 0.0, 0.0
+        sc._client = None
+        reset()
 
 
 # Failed API calls are described accurately, and secrets never reach the log

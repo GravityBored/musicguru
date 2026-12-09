@@ -3,11 +3,14 @@ import logging
 import re
 import time
 import unicodedata
+import uuid
 from dataclasses import dataclass
 
 from aiohttp_retry import ExponentialRetry
 from shazamio import RateLimited, Shazam
 from shazamio.client import HTTPClient
+from shazamio.converter import Converter
+from shazamio.misc import ShazamUrl
 
 from .. import config
 from ..utils.http import redact
@@ -25,18 +28,48 @@ def _key_norm(s: str) -> str:
     s = "".join(c for c in s if not unicodedata.combining(c))
     return _NONALNUM.sub("", _PARENS.sub("", s.lower()))
 
-_client: Shazam | None = None
+# Shazam rate-limits each device route of its tag endpoint separately
+# (.../discovery/v5/<lang>/<country>/{iphone|android|web}/-/tag/...): measured
+# 2026-12-08, the iphone route accepted 3 requests a minute while android and
+# web still accepted. shazamio 0.6 picked a route at random per request, which
+# spread our one-request-per-segment load across all three; 0.9 always uses
+# iphone, which put it all on one route's allowance. So rotate the routes, and
+# on a 429 pause only that route and try the next one with the same signature.
+_ROUTES = ("iphone", "android", "web")
 
-# When Shazam answers HTTP 429, stop asking for a while instead of hammering it.
-# The pause starts at _BACKOFF_MIN seconds, doubles on each 429 in a row up to
-# _BACKOFF_MAX, and resets after the next request Shazam accepts.
+# A route that answers HTTP 429 is paused for _BACKOFF_MIN seconds, doubling on
+# each 429 in a row up to _BACKOFF_MAX, and reset when it next accepts.
 _BACKOFF_MIN = 30.0
 _BACKOFF_MAX = 300.0
-_backoff = 0.0
-_paused_until = 0.0
+_route_backoff = {r: 0.0 for r in _ROUTES}
+_route_paused_until = {r: 0.0 for r in _ROUTES}
+_next_route = 0
 
 
-def _get_client() -> Shazam:
+class _RoutedShazam(Shazam):
+    async def send_on_route(self, sig, route: str) -> dict:
+        """shazamio 0.9's send_recognize_request_v2, with the route chosen by us
+        instead of fixed to iphone."""
+        data = Converter.data_search(sig.timezone, sig.signature.uri,
+                                     sig.signature.samples, sig.timestamp)
+        return await self.http_client.request(
+            "POST",
+            ShazamUrl.SEARCH_FROM_FILE.format(
+                language=self.language,
+                device=route,
+                endpoint_country=self.endpoint_country,
+                uuid_1=str(uuid.uuid4()).upper(),
+                uuid_2=str(uuid.uuid4()).upper(),
+            ),
+            headers=self.headers(),
+            json=data,
+        )
+
+
+_client: _RoutedShazam | None = None
+
+
+def _get_client() -> _RoutedShazam:
     global _client
     if _client is None:
         # shazamio's default client retries 429 up to 20 times with exponential
@@ -45,7 +78,7 @@ def _get_client() -> Shazam:
         # before RateLimited is ever raised, so every 429 was logged as a
         # timeout. Retry a server error (5xx) once; never retry 429.
         retry = ExponentialRetry(attempts=2, statuses=set(), retry_all_server_errors=True)
-        _client = Shazam(http_client=HTTPClient(retry_options=retry))
+        _client = _RoutedShazam(http_client=HTTPClient(retry_options=retry))
     return _client
 
 
@@ -121,28 +154,50 @@ def parse_track(raw: dict) -> Track:
 
 async def recognize(audio_path: str) -> Track | None:
     """Run Shazam recognition on the given file. Returns None if unrecognized
-    -- or without asking at all while paused after a rate limit."""
-    global _backoff, _paused_until
-    if time.monotonic() < _paused_until:
-        return None
-    try:
-        res = await asyncio.wait_for(_get_client().recognize(audio_path), timeout=config.SHAZAM_TIMEOUT)
-    except asyncio.TimeoutError:
-        log.warning("Shazam: no response within %.1f s (timeout)", config.SHAZAM_TIMEOUT)
-        return None
-    except RateLimited:
-        _backoff = min(_BACKOFF_MAX, _backoff * 2) if _backoff else _BACKOFF_MIN
-        _paused_until = time.monotonic() + _backoff
-        log.warning("Shazam rate limited (HTTP 429); pausing Shazam for %.0f s", _backoff)
-        return None
-    except Exception as e:
-        # e.g. FailedDecodeJson carries the HTTP status and the start of the body.
-        log.warning("Shazam request failed: %s", redact(f"{type(e).__name__}: {e}"))
+    -- or without asking at all while every route is paused after a 429."""
+    global _next_route
+    now = time.monotonic()
+    order = [_ROUTES[(_next_route + i) % len(_ROUTES)] for i in range(len(_ROUTES))]
+    _next_route = (_next_route + 1) % len(_ROUTES)
+    routes = [r for r in order if now >= _route_paused_until[r]]
+    if not routes:
         return None
 
-    if _backoff:
-        log.info("Shazam accepting requests again")
-    _backoff = 0.0
+    client = _get_client()
+    try:
+        sig = await client.core_recognizer.recognize_path(value=audio_path)
+    except Exception as e:
+        log.warning("Shazam fingerprint failed: %s", redact(f"{type(e).__name__}: {e}"))
+        return None
+
+    res = None
+    for route in routes:
+        try:
+            res = await asyncio.wait_for(client.send_on_route(sig, route),
+                                         timeout=config.SHAZAM_TIMEOUT)
+        except asyncio.TimeoutError:
+            log.warning("Shazam (%s route): no response within %.1f s (timeout)",
+                        route, config.SHAZAM_TIMEOUT)
+            return None
+        except RateLimited:
+            b = _route_backoff[route]
+            b = min(_BACKOFF_MAX, b * 2) if b else _BACKOFF_MIN
+            _route_backoff[route] = b
+            _route_paused_until[route] = time.monotonic() + b
+            log.warning("Shazam %s route rate limited (HTTP 429); pausing that route for %.0f s",
+                        route, b)
+            continue  # same signature, next route
+        except Exception as e:
+            # e.g. FailedDecodeJson carries the HTTP status and the start of the body.
+            log.warning("Shazam (%s route) request failed: %s", route,
+                        redact(f"{type(e).__name__}: {e}"))
+            return None
+        if _route_backoff[route]:
+            log.info("Shazam %s route accepting requests again", route)
+            _route_backoff[route] = 0.0
+        break
+    else:
+        return None  # every open route answered 429
 
     raw = (res or {}).get("track")
     if not raw:
